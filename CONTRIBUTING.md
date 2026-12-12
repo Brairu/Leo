@@ -1,6 +1,6 @@
 # Contribuindo para o Leo v2
 
-Este repositório é privado e todas as alterações na branch `main` passam por **Pull Request** com revisão e aprovação obrigatória de `@Brairu`.
+Este repositório é público e todas as alterações na branch `main` passam por **Pull Request** com revisão e aprovação obrigatória de `@Brairu`.
 
 ## Como colaborar
 
