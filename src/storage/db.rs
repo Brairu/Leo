@@ -1,0 +1,222 @@
+//! Persistência local em SQLite embarcado (`rusqlite` + WAL).
+
+use std::path::{Path, PathBuf};
+
+use chrono::Utc;
+use rusqlite::{params, Connection, Result};
+
+use crate::brain::genome::PersonalityGenome;
+use crate::brain::pad::PadState;
+use crate::perception::privacy::redact_text;
+
+#[derive(Debug, Clone)]
+pub struct MemoryRecord {
+    pub id: String,
+    pub timestamp: String,
+    pub category: String,
+    pub summary: String,
+}
+
+pub struct MemoryDb {
+    conn: Connection,
+}
+
+impl MemoryDb {
+    /// Abre banco padrão em `%LOCALAPPDATA%\LeoOrganism\leo-rs\leo.db`.
+    pub fn open_default() -> Result<Self> {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let dir = base.join("LeoOrganism").join("leo-rs");
+        std::fs::create_dir_all(&dir).ok();
+        Self::open_path(&dir.join("leo.db"))
+    }
+
+    pub fn open_path(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).ok();
+            }
+        }
+        let conn = Connection::open(path)?;
+        let db = Self { conn };
+        db.init_schema()?;
+        Ok(db)
+    }
+
+    pub fn open_in_memory() -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        let db = Self { conn };
+        db.init_schema()?;
+        Ok(db)
+    }
+
+    fn init_schema(&self) -> Result<()> {
+        self.conn.execute_batch(
+            "
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA busy_timeout = 5000;
+
+            CREATE TABLE IF NOT EXISTS meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS genome (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                generation INTEGER NOT NULL DEFAULT 0,
+                curiosity REAL NOT NULL DEFAULT 0.5,
+                mischief REAL NOT NULL DEFAULT 0.5,
+                empathy REAL NOT NULL DEFAULT 0.5,
+                resilience REAL NOT NULL DEFAULT 0.5,
+                mutated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS episodic (
+                id TEXT PRIMARY KEY,
+                timestamp TEXT NOT NULL,
+                category TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                pad_pleasure REAL NOT NULL,
+                pad_arousal REAL NOT NULL,
+                pad_dominance REAL NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_episodic_ts ON episodic (timestamp DESC);
+
+            INSERT OR IGNORE INTO genome (id, generation, curiosity, mischief, empathy, resilience)
+            VALUES (1, 0, 0.5, 0.5, 0.5, 0.5);
+            ",
+        )?;
+        Ok(())
+    }
+
+    pub fn load_genome(&self) -> Result<PersonalityGenome> {
+        self.conn.query_row(
+            "SELECT generation, curiosity, mischief, empathy, resilience FROM genome WHERE id = 1",
+            [],
+            |row| {
+                Ok(PersonalityGenome::new(
+                    row.get::<_, f64>(1)? as f32,
+                    row.get::<_, f64>(2)? as f32,
+                    row.get::<_, f64>(3)? as f32,
+                    row.get::<_, f64>(4)? as f32,
+                    row.get::<_, i64>(0)?.max(0) as u64,
+                ))
+            },
+        )
+    }
+
+    pub fn save_genome(&self, genome: &PersonalityGenome) -> Result<()> {
+        self.conn.execute(
+            "UPDATE genome SET generation = ?1, curiosity = ?2, mischief = ?3, empathy = ?4, resilience = ?5, mutated_at = datetime('now') WHERE id = 1",
+            params![
+                genome.generation as i64,
+                genome.curiosity as f64,
+                genome.mischief as f64,
+                genome.empathy as f64,
+                genome.resilience as f64,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Grava memória episódica aplicando `redact_text` antes da inserção.
+    pub fn add_memory(&self, category: &str, summary: &str, pad: PadState) -> Result<MemoryRecord> {
+        let safe_summary = redact_text(summary);
+        let final_summary = if safe_summary.trim().is_empty() {
+            "Registro sem conteúdo visível".to_string()
+        } else {
+            safe_summary
+        };
+        let ts = Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let id = format!("mem_{}", Utc::now().timestamp_nanos_opt().unwrap_or(0));
+
+        self.conn.execute(
+            "INSERT INTO episodic (id, timestamp, category, summary, pad_pleasure, pad_arousal, pad_dominance)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                id,
+                ts,
+                category,
+                final_summary,
+                pad.pleasure as f64,
+                pad.arousal as f64,
+                pad.dominance as f64,
+            ],
+        )?;
+
+        Ok(MemoryRecord {
+            id,
+            timestamp: ts,
+            category: category.to_string(),
+            summary: final_summary,
+        })
+    }
+
+    pub fn list_memories(&self, limit: usize, query: Option<&str>) -> Result<Vec<MemoryRecord>> {
+        let safe_limit = limit.clamp(1, 50) as i64;
+        let mut results = Vec::new();
+        if let Some(q) = query.map(str::trim).filter(|s| !s.is_empty()) {
+            let pattern = format!("%{q}%");
+            let mut stmt = self.conn.prepare(
+                "SELECT id, timestamp, category, summary FROM episodic
+                 WHERE summary LIKE ?1
+                 ORDER BY timestamp DESC, rowid DESC LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![pattern, safe_limit], |row| {
+                Ok(MemoryRecord {
+                    id: row.get(0)?,
+                    timestamp: row.get(1)?,
+                    category: row.get(2)?,
+                    summary: redact_text(&row.get::<_, String>(3)?),
+                })
+            })?;
+            for item in rows {
+                results.push(item?);
+            }
+        } else {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, timestamp, category, summary FROM episodic
+                 ORDER BY timestamp DESC, rowid DESC LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![safe_limit], |row| {
+                Ok(MemoryRecord {
+                    id: row.get(0)?,
+                    timestamp: row.get(1)?,
+                    category: row.get(2)?,
+                    summary: redact_text(&row.get::<_, String>(3)?),
+                })
+            })?;
+            for item in rows {
+                results.push(item?);
+            }
+        }
+        Ok(results)
+    }
+
+    /// Lê valor de configuração na tabela `meta`.
+    pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT value FROM meta WHERE key = ?1")?;
+        let mut rows = stmt.query(params![key])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(row.get::<_, String>(0)?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Persiste valor de configuração na tabela `meta`.
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO meta (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+}

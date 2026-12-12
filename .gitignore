@@ -1,0 +1,38 @@
+# Build e ambiente
+/target/
+/.venv/
+**/*.rs.bk
+
+# Legado histórico e kits locais (não enviar ao repositório principal)
+/Leo Antigo/
+/Partes avulsas/
+/kit_contexto_ia/
+/kit_contexto_roblox_claude_code/
+/.opencode/
+/.superpowers/
+/docs/superpowers/
+/Projeto.md
+/Projeto2.md
+/opencode.jsonc
+/leo_guia_completo_v01_a_v20.docx
+
+# Capturas antigas (manter apenas as de referência do Leo Rust)
+/docs/screenshots/*
+!/docs/screenshots/leo_rust_emocoes.png
+!/docs/screenshots/leo_rust_normal.png
+
+# Modelos, bancos locais e logs
+*.gguf
+*.db
+*.db-wal
+*.db-shm
+*.log
+__pycache__/
+*.pyc
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
