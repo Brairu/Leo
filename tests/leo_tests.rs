@@ -563,3 +563,37 @@ fn test_media_smtc_query_nao_crasha() {
     // Mesmo sem player aberto, deve retornar estrutura válida sem panic
     let _ = (info.has_session, info.is_playing, info.title, info.artist);
 }
+
+#[test]
+fn test_attention_6d_som_curiosidade_e_anomalia() {
+    use leo::perception::{detect_text_regions, detect_visual_anomaly, VisualAttentionTracker};
+
+    let (w, h) = (128u32, 96u32);
+    let mut rgba = vec![20u8; (w * h * 4) as usize];
+    // Desenhar listras de alto contraste imitando bloco de texto entre (16..96, 16..48)
+    for y in 16..48 {
+        for x in 16..96 {
+            let val = if (x / 2 + y / 4) % 2 == 0 { 245u8 } else { 15u8 };
+            let i = ((y * w + x) * 4) as usize;
+            rgba[i] = val;
+            rgba[i + 1] = val;
+            rgba[i + 2] = val;
+            rgba[i + 3] = 255;
+        }
+    }
+
+    let regs1 = detect_text_regions(&rgba, w, h);
+    assert!(!regs1.is_empty(), "deveria detectar bloco de texto SoM");
+    assert_eq!(regs1[0].id, 1);
+
+    let mut tracker = VisualAttentionTracker::default();
+    let (scored1, err1) = tracker.evaluate(regs1.clone(), 0.65, "coding");
+    assert!(scored1[0].score.total > 0.3);
+    assert!(err1 > 0.1);
+
+    let (scored2, _) = tracker.evaluate(regs1, 0.25, "coding");
+    assert!(scored2[0].score.persistence > scored1[0].score.persistence);
+
+    assert!(detect_visual_anomaly("Traceback (most recent call last):").is_some());
+    assert!(detect_visual_anomaly("Tudo compilado com sucesso").is_none());
+}

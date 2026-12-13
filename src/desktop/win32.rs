@@ -68,7 +68,8 @@ use crate::desktop::vision_win::{
 use crate::logging::{AppLogger, LogCategory};
 use crate::perception::{
     categorize_activity, compute_change_score, compute_interest_rect, compute_window_perch,
-    redact_text, PerchSurface, PrivacyGuard, VisionConfig, VisionSnapshot,
+    detect_text_regions, detect_visual_anomaly, redact_text, PerchSurface, PrivacyGuard,
+    VisionConfig, VisionSnapshot, VisualAttentionTracker,
 };
 use crate::storage::MemoryDb;
 
@@ -286,6 +287,8 @@ struct AppState {
     vision_slot_index: usize,
     last_vision: Option<VisionSnapshot>,
     last_crop_rgba: Vec<u8>,
+    attention_tracker: VisualAttentionTracker,
+    last_anomaly_comment: Instant,
 
     chat_busy: bool,
     production_busy: bool,
@@ -598,11 +601,14 @@ impl AppState {
                     }
                 };
                 let latency_ms = start.elapsed().as_millis() as u64;
+                let regions = detect_text_regions(&rgba, cw, ch);
+                let anomaly = detect_visual_anomaly(&ocr_text);
                 let preview_ocr: String = ocr_text.chars().take(80).collect();
                 logger.log(
                     LogCategory::Visao,
                     format!(
-                        "OCR [{focus_label}] ({cw}x{ch}, {latency_ms}ms, mudança {:.0}%): \"{}\"",
+                        "OCR [{focus_label}] ({cw}x{ch}, {latency_ms}ms, SoM={}, mudança {:.0}%): \"{}\"",
+                        regions.len(),
                         change_score * 100.0,
                         preview_ocr.replace('\n', " ")
                     ),
@@ -620,6 +626,9 @@ impl AppState {
                     latency_ms,
                     app_category: category,
                     blocked_by_privacy: false,
+                    regions,
+                    prediction_error: 0.0,
+                    anomaly,
                 }));
             } else {
                 let _ = tx.send(WorkerResult::VisionReady(VisionSnapshot {
@@ -704,10 +713,32 @@ impl AppState {
                         let _ = db.add_memory("episodic", &format!("Leo respondeu: {reply}"), self.engine.pad.snapshot());
                     }
                 }
-                WorkerResult::VisionReady(snap) => {
+                WorkerResult::VisionReady(mut snap) => {
                     self.vision_busy = false;
                     if !snap.crop_rgba.is_empty() {
                         self.last_crop_rgba = snap.crop_rgba.clone();
+                    }
+                    let (scored, pred_err) = self.attention_tracker.evaluate(
+                        std::mem::take(&mut snap.regions),
+                        snap.change_score,
+                        &snap.app_category,
+                    );
+                    snap.regions = scored;
+                    snap.prediction_error = pred_err;
+                    if pred_err > 0.02 {
+                        self.engine.snn.inject(&[17, 18, 19, 20], (pred_err * 2.5).min(1.2));
+                        self.engine.estimulo = (self.engine.estimulo + pred_err * 0.25).clamp(0.0, 1.0);
+                    }
+                    if let Some(ref anom) = snap.anomaly {
+                        let now = Instant::now();
+                        if now.duration_since(self.last_anomaly_comment) >= Duration::from_secs(45) {
+                            self.last_anomaly_comment = now;
+                            self.logger
+                                .log(LogCategory::Visao, format!("Anomalia visual: {anom}"));
+                            if self.engine.mode != OperatingMode::ModoCasa {
+                                self.show_bubble(&format!("Ei, vi um erro na tela: {anom}"), 6);
+                            }
+                        }
                     }
                     self.last_vision = Some(snap);
                 }
@@ -2138,6 +2169,8 @@ pub fn run_app() -> i32 {
                 vision_slot_index: 0,
                 last_vision: None,
                 last_crop_rgba: Vec::new(),
+                attention_tracker: VisualAttentionTracker::default(),
+                last_anomaly_comment: Instant::now() - Duration::from_secs(60),
                 chat_busy: false,
                 production_busy: false,
                 last_production_at: Instant::now() - Duration::from_secs(300),

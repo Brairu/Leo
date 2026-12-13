@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::perception::attention::TextRegion;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum VisionFocusMode {
     #[default]
@@ -62,6 +64,9 @@ pub struct VisionSnapshot {
     pub latency_ms: u64,
     pub app_category: String,
     pub blocked_by_privacy: bool,
+    pub regions: Vec<TextRegion>,
+    pub prediction_error: f32,
+    pub anomaly: Option<String>,
 }
 
 impl Default for VisionSnapshot {
@@ -79,6 +84,9 @@ impl Default for VisionSnapshot {
             latency_ms: 0,
             app_category: "idle".to_string(),
             blocked_by_privacy: false,
+            regions: Vec::new(),
+            prediction_error: 0.0,
+            anomaly: None,
         }
     }
 }

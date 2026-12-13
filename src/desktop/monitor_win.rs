@@ -676,15 +676,19 @@ impl MonitorWindow {
         if active_tab == 1 {
             render_vision_preview(&mut self.vision_pixmap, vision_snap);
             if let Some(vs) = vision_snap {
+                let anom_txt = vs.anomaly.as_deref().unwrap_or("Nenhuma");
                 let metrics = format!(
-                    "Foco:\n{}\n\nRect: {}x{}\nLatência: {} ms\nMudança: {:.1}%\nApp: {}\nPrivacidade: {}",
+                    "Foco: {}\nRect: {}x{} | SoM: {}\nLat: {}ms | Δ: {:.1}%\nErro Pred: {:.2}\nApp: {} ({})\nAnomalia: {}",
                     vs.focus_label,
                     vs.crop_w,
                     vs.crop_h,
+                    vs.regions.len(),
                     vs.latency_ms,
                     vs.change_score * 100.0,
+                    vs.prediction_error,
                     vs.app_category,
-                    if vs.blocked_by_privacy { "BLOQUEADO" } else { "OK" }
+                    if vs.blocked_by_privacy { "BLOQ" } else { "OK" },
+                    anom_txt
                 );
                 let ocr_disp = if vs.blocked_by_privacy {
                     "[Bloqueado pelo PrivacyGuard]".to_string()
@@ -952,6 +956,49 @@ fn render_vision_preview(pixmap: &mut Pixmap, snap: Option<&VisionSnapshot>) {
                         dst[di + 1] = vs.crop_rgba[si + 1];
                         dst[di + 2] = vs.crop_rgba[si + 2];
                         dst[di + 3] = 255;
+                    }
+                }
+            }
+
+            // Desenhar caixas Set-of-Mark (#1..#6) sobre o preview
+            let sx_scale = pw as f32 / vs.crop_w as f32;
+            let sy_scale = ph as f32 / vs.crop_h as f32;
+            let font = load_system_font();
+            for reg in &vs.regions {
+                let rx = (reg.x as f32 * sx_scale).clamp(1.0, pw as f32 - 4.0);
+                let ry = (reg.y as f32 * sy_scale).clamp(1.0, ph as f32 - 4.0);
+                let rw = (reg.w as f32 * sx_scale).max(4.0).min(pw as f32 - rx - 1.0);
+                let rh = (reg.h as f32 * sy_scale).max(4.0).min(ph as f32 - ry - 1.0);
+                if let Some(box_rect) = Rect::from_xywh(rx, ry, rw, rh) {
+                    let path = PathBuilder::from_rect(box_rect);
+                    let mut p = Paint::default();
+                    p.set_color_rgba8(0xFB, 0xBF, 0x24, 220);
+                    pixmap.stroke_path(
+                        &path,
+                        &p,
+                        &Stroke {
+                            width: 1.5,
+                            ..Stroke::default()
+                        },
+                        Transform::identity(),
+                        None,
+                    );
+                }
+                if let Some(ref f) = font {
+                    let tag = format!("#{}", reg.id);
+                    let mut tx = rx + 2.0;
+                    for ch in tag.chars() {
+                        draw_glyph_char(
+                            pixmap,
+                            f,
+                            ch,
+                            11.0,
+                            tx,
+                            (ry + 11.0).min(ph as f32 - 2.0),
+                            [0xFB, 0xBF, 0x24, 255],
+                            Transform::identity(),
+                        );
+                        tx += 6.5;
                     }
                 }
             }
