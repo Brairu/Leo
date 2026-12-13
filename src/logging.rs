@@ -65,12 +65,17 @@ impl Default for AppLogger {
 }
 
 impl AppLogger {
-    /// Cria logger gravando também em `%LOCALAPPDATA%\LeoOrganism\leo-rs\leo.log`.
+    /// Cria logger gravando também em `LEO_DATA_DIR\leo.log` (se definido) ou `%LOCALAPPDATA%\LeoOrganism\leo-rs\leo.log`.
     pub fn new_default() -> Self {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
-        let dir = base.join("LeoOrganism").join("leo-rs");
+        let dir = match std::env::var_os("LEO_DATA_DIR").filter(|s| !s.is_empty()) {
+            Some(custom) => PathBuf::from(custom),
+            None => {
+                let base = std::env::var_os("LOCALAPPDATA")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."));
+                base.join("LeoOrganism").join("leo-rs")
+            }
+        };
         std::fs::create_dir_all(&dir).ok();
         Self::with_path(Some(dir.join("leo.log")))
     }

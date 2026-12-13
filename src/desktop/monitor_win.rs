@@ -118,7 +118,6 @@ thread_local! {
 struct MonitorStateRef {
     hwnd: HWND,
     active_tab: usize,
-    dark_card: HBRUSH,
     snn_bgra: Vec<u8>,
     vision_bgra: Vec<u8>,
 
@@ -536,7 +535,6 @@ impl MonitorWindow {
             let state_ref = MonitorStateRef {
                 hwnd,
                 active_tab: 0,
-                dark_card,
                 snn_bgra: vec![0; (SNN_CANVAS_W * SNN_CANVAS_H * 4) as usize],
                 vision_bgra: vec![0; (VISION_PREVIEW_W * VISION_PREVIEW_H * 4) as usize],
                 tab_ia_ctrls: tab_ia,

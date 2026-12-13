@@ -22,12 +22,17 @@ pub struct MemoryDb {
 }
 
 impl MemoryDb {
-    /// Abre banco padrão em `%LOCALAPPDATA%\LeoOrganism\leo-rs\leo.db`.
+    /// Abre banco padrão em `LEO_DATA_DIR` (se definido) ou `%LOCALAPPDATA%\LeoOrganism\leo-rs\leo.db`.
     pub fn open_default() -> Result<Self> {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
-        let dir = base.join("LeoOrganism").join("leo-rs");
+        let dir = match std::env::var_os("LEO_DATA_DIR").filter(|s| !s.is_empty()) {
+            Some(custom) => PathBuf::from(custom),
+            None => {
+                let base = std::env::var_os("LOCALAPPDATA")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."));
+                base.join("LeoOrganism").join("leo-rs")
+            }
+        };
         std::fs::create_dir_all(&dir).ok();
         Self::open_path(&dir.join("leo.db"))
     }
