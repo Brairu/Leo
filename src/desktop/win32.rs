@@ -25,26 +25,27 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
+    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, VK_RETURN,
 };
 use windows_sys::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
-    GetMessageW, GetWindowTextW, ICONINFO, KillTimer, LoadCursorW, MessageBoxW, MoveWindow,
-    PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW, SetForegroundWindow, SetTimer,
-    SetWindowPos, ShowWindow, TrackPopupMenuEx, TranslateMessage, UpdateLayeredWindow, CS_DBLCLKS,
-    CS_HREDRAW, CS_VREDRAW, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY,
-    HWND_TOPMOST, IDC_ARROW, MB_ICONINFORMATION, MB_OK, MF_SEPARATOR, MF_STRING, MSG,
-    SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN, ULW_ALPHA, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_HOTKEY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_RBUTTONUP, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
-    WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_OVERLAPPED, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    AppendMenuW, CallWindowProcW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
+    DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetClientRect,
+    GetCursorPos, GetMessageW, GetParent, GetWindowTextW, ICONINFO, KillTimer, LoadCursorW,
+    MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW,
+    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TrackPopupMenuEx, TranslateMessage, UpdateLayeredWindow, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW,
+    ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_WNDPROC, HWND_TOPMOST,
+    IDC_ARROW, MB_ICONINFORMATION, MB_OK, MF_SEPARATOR, MF_STRING, MSG, SPI_GETWORKAREA,
+    SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
+    TPM_LEFTALIGN, ULW_ALPHA, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WNDPROC,
+    WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_OVERLAPPED, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::autonomy::{
@@ -90,6 +91,8 @@ const CHAT_ID_INPUT: i32 = 3002;
 const CHAT_ID_SEND: i32 = 3003;
 const CHAT_ID_PET: i32 = 3004;
 const CHAT_ID_POKE: i32 = 3005;
+const CHAT_ID_GOOD: i32 = 3006;
+const CHAT_ID_BAD: i32 = 3007;
 
 enum WorkerResult {
     ChatReply {
@@ -307,6 +310,7 @@ struct AppState {
 thread_local! {
     static APP_STATE: RefCell<Option<AppState>> = const { RefCell::new(None) };
     static CHAT_CARD_BRUSH: Cell<HBRUSH> = const { Cell::new(null_mut()) };
+    static CHAT_INPUT_ORIG_PROC: Cell<isize> = const { Cell::new(0) };
 }
 
 impl AppState {
@@ -1429,6 +1433,31 @@ unsafe extern "system" fn bubble_wnd_proc(
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
+unsafe extern "system" fn chat_input_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_KEYDOWN && wparam == VK_RETURN as usize {
+        let parent = GetParent(hwnd);
+        if !parent.is_null() {
+            PostMessageW(parent, WM_COMMAND, CHAT_ID_SEND as usize, 0);
+        }
+        return 0;
+    }
+    if msg == WM_CHAR && wparam == 13 {
+        return 0;
+    }
+    let orig = CHAT_INPUT_ORIG_PROC.with(|c| c.get());
+    if orig != 0 {
+        let proc_fn: WNDPROC = std::mem::transmute(orig);
+        CallWindowProcW(proc_fn, hwnd, msg, wparam, lparam)
+    } else {
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+}
+
 unsafe extern "system" fn chat_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -1485,6 +1514,21 @@ unsafe extern "system" fn chat_wnd_proc(
                     if let Some(ref mut st) = *cell.borrow_mut() {
                         st.append_chat("Você", "[Cutucar]");
                         st.record_interaction(InteractionKind::Poke, None);
+                    }
+                });
+            } else if id == CHAT_ID_GOOD || id == CHAT_ID_BAD {
+                let positive = id == CHAT_ID_GOOD;
+                APP_STATE.with(|cell| {
+                    if let Some(ref mut st) = *cell.borrow_mut() {
+                        let out = st.engine.apply_feedback(positive);
+                        st.logger.log(LogCategory::Snn, &out.memory_summary);
+                        if let Some(ref db) = st.db {
+                            let _ = db.add_memory("episodic", &out.memory_summary, out.pad);
+                        }
+                        st.append_chat("Você", if positive { "[Bom (+)]" } else { "[Ruim (-)]" });
+                        st.append_chat("Leo", &out.reply);
+                        st.show_bubble(&out.reply, 5);
+                        st.update_tray_tooltip();
                     }
                 });
             }
@@ -1633,7 +1677,7 @@ pub fn run_app() -> i32 {
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
             12,
             ch - 80,
-            100,
+            78,
             28,
             chat_hwnd,
             CHAT_ID_PET as _,
@@ -1647,12 +1691,44 @@ pub fn run_app() -> i32 {
             btn_cls.as_ptr(),
             poke_lbl.as_ptr(),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-            120,
+            96,
             ch - 80,
-            100,
+            78,
             28,
             chat_hwnd,
             CHAT_ID_POKE as _,
+            hinstance,
+            null(),
+        );
+
+        let good_lbl = to_wide("Bom (+)");
+        let good_btn = CreateWindowExW(
+            0,
+            btn_cls.as_ptr(),
+            good_lbl.as_ptr(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            180,
+            ch - 80,
+            78,
+            28,
+            chat_hwnd,
+            CHAT_ID_GOOD as _,
+            hinstance,
+            null(),
+        );
+
+        let bad_lbl = to_wide("Ruim (-)");
+        let bad_btn = CreateWindowExW(
+            0,
+            btn_cls.as_ptr(),
+            bad_lbl.as_ptr(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            264,
+            ch - 80,
+            78,
+            28,
+            chat_hwnd,
+            CHAT_ID_BAD as _,
             hinstance,
             null(),
         );
@@ -1671,6 +1747,12 @@ pub fn run_app() -> i32 {
             hinstance,
             null(),
         );
+        let orig_input_proc = SetWindowLongPtrW(
+            chat_input_hwnd,
+            GWLP_WNDPROC,
+            chat_input_subclass_proc as *const () as isize,
+        );
+        CHAT_INPUT_ORIG_PROC.with(|c| c.set(orig_input_proc));
 
         let send_lbl = to_wide("Enviar");
         let send_btn = CreateWindowExW(
@@ -1688,7 +1770,15 @@ pub fn run_app() -> i32 {
             null(),
         );
 
-        for h in [chat_history_hwnd, pet_btn, poke_btn, chat_input_hwnd, send_btn] {
+        for h in [
+            chat_history_hwnd,
+            pet_btn,
+            poke_btn,
+            good_btn,
+            bad_btn,
+            chat_input_hwnd,
+            send_btn,
+        ] {
             SendMessageW(h, WM_SETFONT, ui_font as usize, 1);
         }
 

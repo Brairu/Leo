@@ -236,6 +236,41 @@ impl CognitiveEngine {
         self.tick(0.05);
     }
 
+    /// Aplica feedback explícito do usuário (`Bom (+)` ou `Ruim (-)`) via STDP + PAD + Genoma.
+    pub fn apply_feedback(&mut self, positive: bool) -> InteractionOutcome {
+        let delta = self.snn.apply_reward(if positive { 1.0 } else { -1.0 });
+        if positive {
+            self.pad.impulse(0.14, 0.06, 0.04);
+            self.social = (self.social + 0.12).clamp(0.0, 1.0);
+            self.snn.inject(&[0, 1, 2, 3], 0.8);
+        } else {
+            self.pad.impulse(-0.14, 0.08, -0.06);
+            self.social = (self.social - 0.06).clamp(0.0, 1.0);
+            self.snn.inject(&[51, 52, 68, 69], 0.8);
+        }
+        let mutated = self.genome.mutate(&mut self.rng, self.elapsed_s, 0.15);
+        self.tick(0.05);
+
+        let pad_state = self.pad.snapshot();
+        let needs = [
+            ("energia", self.energia),
+            ("estimulo", self.estimulo),
+            ("social", self.social),
+            ("seguranca", self.seguranca),
+        ];
+        let reply = CfgSpeaker::reply(pad_state.label, &needs, None, &mut self.rng);
+        let summary = format!(
+            "Feedback {} (STDP Δ={:.4}, genoma_mutou={mutated})",
+            if positive { "positivo" } else { "negativo" },
+            delta
+        );
+        InteractionOutcome {
+            reply,
+            pad: pad_state,
+            memory_summary: summary,
+        }
+    }
+
     /// Injeta impulso manual direto a partir do Monitor Neural.
     pub fn inject_manual_impulse(&mut self, imp: ManualImpulse) -> InteractionOutcome {
         let summary = match imp {

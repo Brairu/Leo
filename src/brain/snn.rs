@@ -21,6 +21,8 @@ pub struct Snn {
     w_ho: Vec<f32>,
     /// Traço de elegibilidade para sensor -> hidden
     elig_sh: Vec<f32>,
+    /// Traço de elegibilidade para hidden -> output
+    elig_ho: Vec<f32>,
     /// Traço pré-sináptico
     pre_trace: Vec<f32>,
     /// Traço pós-sináptico
@@ -60,6 +62,7 @@ impl Snn {
             w_sh,
             w_ho,
             elig_sh: vec![0.0; N_SENSORY * N_HIDDEN],
+            elig_ho: vec![0.0; N_HIDDEN * N_OUTPUT],
             pre_trace: vec![0.0; N_SENSORY],
             post_trace: vec![0.0; N_HIDDEN],
             emotion_bands: [0.0; 7],
@@ -159,6 +162,18 @@ impl Snn {
             }
             let band = (o * 7) / N_OUTPUT;
             band_sums[band] += if self.spikes[idx] { 1.0 } else { self.v[idx].max(0.0) * 0.3 };
+
+            // Atualiza traço de elegibilidade hidden -> output
+            let o_spiked = self.spikes[idx];
+            for h in 0..N_HIDDEN {
+                let e_idx = h * N_OUTPUT + o;
+                self.elig_ho[e_idx] *= ELIG_DECAY;
+                if self.spikes[N_SENSORY + h] && o_spiked {
+                    self.elig_ho[e_idx] = (self.elig_ho[e_idx] + 0.05).min(1.0);
+                } else if self.post_trace[h] > 0.05 && o_spiked {
+                    self.elig_ho[e_idx] = (self.elig_ho[e_idx] + 0.015 * self.post_trace[h]).min(1.0);
+                }
+            }
         }
 
         for b in 0..7 {
@@ -171,6 +186,33 @@ impl Snn {
     /// [Feliz, Curioso, Travesso, Bravo, Triste, Medo/Assustado, Calmo].
     pub fn emotion_activity(&self) -> [f32; 7] {
         self.emotion_bands
+    }
+
+    /// Aplica recompensa/punição aos traços de elegibilidade STDP (`reward` em `[-1.0, 1.0]`).
+    /// Retorna a magnitude total das alterações aplicadas aos pesos.
+    pub fn apply_reward(&mut self, reward: f32) -> f32 {
+        let r = reward.clamp(-1.0, 1.0);
+        let lr = 0.03_f32;
+        let mut total_delta = 0.0_f32;
+        for i in 0..self.w_sh.len() {
+            let e = self.elig_sh[i];
+            if e.abs() > 1e-5 {
+                let prev = self.w_sh[i];
+                let next = (prev + r * lr * e).clamp(0.0, 1.0);
+                self.w_sh[i] = next;
+                total_delta += (next - prev).abs();
+            }
+        }
+        for i in 0..self.w_ho.len() {
+            let e = self.elig_ho[i];
+            if e.abs() > 1e-5 {
+                let prev = self.w_ho[i];
+                let next = (prev + r * lr * e).clamp(0.0, 1.0);
+                self.w_ho[i] = next;
+                total_delta += (next - prev).abs();
+            }
+        }
+        total_delta
     }
 
     /// Acesso somente-leitura aos pesos sensor->hidden para testes de reprodutibilidade/STDP.

@@ -459,3 +459,19 @@ fn test_windows_ocr_em_imagem_sintetica() {
     let res = run_windows_ocr(pix.data(), pix.width(), pix.height());
     assert!(res.is_ok(), "OCR falhou: {:?}", res.err());
 }
+
+#[test]
+fn test_snn_apply_reward_modifica_pesos_e_feedback() {
+    let mut engine = CognitiveEngine::default();
+    let before = engine.snn.weights_sh().to_vec();
+    for _ in 0..8 {
+        engine.snn.inject(&[0, 1, 2, 3, 4], 1.2);
+        engine.tick(0.02);
+    }
+    let out = engine.apply_feedback(true);
+    assert!(!out.reply.is_empty());
+    assert!(out.memory_summary.contains("Feedback positivo"));
+    let after = engine.snn.weights_sh();
+    let diff: f32 = before.iter().zip(after.iter()).map(|(a, b)| (a - b).abs()).sum();
+    assert!(diff > 0.0, "apply_feedback deveria alterar pesos via elegibilidade");
+}
