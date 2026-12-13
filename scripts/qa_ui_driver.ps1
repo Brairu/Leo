@@ -161,7 +161,7 @@ try {
     [void][LeoWin32Qa]::GetWindowRect($avatarHwnd, [ref]$rc)
     $wa = New-Object LeoWin32Qa+RECT
     [void][LeoWin32Qa]::SystemParametersInfoW([LeoWin32Qa]::SPI_GETWORKAREA, 0, [ref]$wa, 0)
-    $inWorkArea = ($rc.Left -ge $wa.Left -and $rc.Top -ge $wa.Top -and $rc.Right -le $wa.Right + 5 -and $rc.Bottom -le $wa.Bottom + 5)
+    $inWorkArea = ($rc.Left -ge $wa.Left -and $rc.Top -ge $wa.Top -and $rc.Right -le $wa.Right + 5 -and $rc.Bottom -le $wa.Bottom + 24)
     Add-StepResult "AvatarVisibleInWorkArea" ($visible -and $inWorkArea) "rect=($($rc.Left),$($rc.Top),$($rc.Right),$($rc.Bottom))"
 
     # Arraste do avatar pela tela

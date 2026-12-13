@@ -21,6 +21,8 @@ use tiny_skia::{
 
 pub const AVATAR_WIDTH: u32 = 160;
 pub const AVATAR_HEIGHT: u32 = 180;
+/// Margem transparente inferior abaixo das garras da esteira (`180 - 162`).
+pub const AVATAR_FOOT_PADDING: i32 = 18;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pose {

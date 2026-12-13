@@ -762,3 +762,19 @@ fn test_assistant_seguro_validacao_resumo_e_organizacao() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn test_avatar_glance_sem_sweep_nao_forca_foco() {
+    use leo::avatar::AVATAR_FOOT_PADDING;
+
+    assert_eq!(AVATAR_FOOT_PADDING, 18);
+
+    let mut av = LeoAvatar::default();
+    av.glance_at(400.0, 200.0, 1.2, false);
+    av.step(0.05, "Neutro", "livre", 0.0, None, (100.0, 100.0), false, 90.0);
+    assert_eq!(av.pose, Pose::Neutro);
+
+    av.glance_at(400.0, 200.0, 1.2, true);
+    av.step(0.05, "Neutro", "livre", 0.0, None, (100.0, 100.0), false, 90.0);
+    assert_eq!(av.pose, Pose::Foco);
+}

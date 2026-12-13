@@ -53,7 +53,9 @@ use crate::autonomy::{
     execute_confirmed, generate_offline_artifact, list_home_files, parse_ai_artifact,
     validate_and_describe, write_sandboxed_file, AssistantProposal, ProducedFile, WorkspaceConfig,
 };
-use crate::avatar::{render_thought_bubble, LeoAvatar, AVATAR_HEIGHT, AVATAR_WIDTH};
+use crate::avatar::{
+    render_thought_bubble, LeoAvatar, AVATAR_FOOT_PADDING, AVATAR_HEIGHT, AVATAR_WIDTH,
+};
 use crate::brain::cfg::CfgSpeaker;
 use crate::brain::{
     extract_facts_pt, generate_reply, list_ollama_models, CognitiveEngine, DoubleDqnAgent,
@@ -121,6 +123,10 @@ enum WorkerResult {
 
 fn to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+}
+
+fn avatar_ground_y(wa: RECT) -> f32 {
+    (wa.bottom - AVATAR_HEIGHT as i32 + AVATAR_FOOT_PADDING).max(wa.top) as f32
 }
 
 fn work_area() -> RECT {
@@ -415,7 +421,7 @@ impl AppState {
     fn clamp_to_work_area(&mut self) {
         let wa = work_area();
         let max_x = (wa.right - AVATAR_WIDTH as i32).max(wa.left) as f32;
-        let max_y = (wa.bottom - AVATAR_HEIGHT as i32).max(wa.top) as f32;
+        let max_y = avatar_ground_y(wa);
         self.x = self.x.clamp(wa.left as f32, max_x);
         self.y = self.y.clamp(wa.top as f32, max_y);
         self.ground_y = max_y;
@@ -426,8 +432,8 @@ impl AppState {
         self.perched_hwnd = 0;
         self.perch_surface = None;
         self.x = (wa.right - AVATAR_WIDTH as i32 - 20).max(wa.left) as f32;
-        self.y = (wa.bottom - AVATAR_HEIGHT as i32 - 4).max(wa.top) as f32;
-        self.ground_y = (wa.bottom - AVATAR_HEIGHT as i32).max(wa.top) as f32;
+        self.ground_y = avatar_ground_y(wa);
+        self.y = self.ground_y;
         self.vx = 0.0;
         self.vy = 0.0;
         self.on_ground = true;
@@ -566,7 +572,7 @@ impl AppState {
         });
     }
 
-    fn dispatch_vision_capture(&mut self) {
+    fn dispatch_vision_capture(&mut self, manual_focus: bool) {
         if self.vision_busy || self.privacy.vision_paused || !self.vision_config.enabled {
             return;
         }
@@ -610,7 +616,12 @@ impl AppState {
 
         let target_cx = (rx + rw as i32 / 2) as f32;
         let target_cy = (ry + rh as i32 / 2) as f32;
-        self.avatar.glance_at(target_cx, target_cy, 1.5, true);
+        self.avatar.glance_at(
+            target_cx,
+            target_cy,
+            if manual_focus { 1.8 } else { 1.2 },
+            manual_focus,
+        );
 
         let prev_rgba = self.last_crop_rgba.clone();
         let tx = self.worker_tx.clone();
@@ -885,7 +896,7 @@ impl AppState {
                     self.vision_config.enabled = true;
                     self.privacy.vision_paused = false;
                     self.vision_slot_index = self.vision_slot_index.wrapping_add(1);
-                    self.dispatch_vision_capture();
+                    self.dispatch_vision_capture(true);
                 }
                 MonitorAction::SaveWorkspaceConfig(wcfg) => {
                     self.workspace_config = wcfg.clone();
@@ -1133,7 +1144,7 @@ Casa: {}",
             if self.vision_tick_counter >= self.vision_config.interest_switch_ticks {
                 self.vision_tick_counter = 0;
                 self.vision_slot_index = self.vision_slot_index.wrapping_add(1);
-                self.dispatch_vision_capture();
+                self.dispatch_vision_capture(false);
             }
         }
 
@@ -1189,7 +1200,7 @@ Casa: {}",
         let prev_x = self.x;
         let wa = work_area();
         let wa_tuple = (wa.left, wa.top, wa.right, wa.bottom);
-        self.ground_y = (wa.bottom - AVATAR_HEIGHT as i32).max(wa.top) as f32;
+        self.ground_y = avatar_ground_y(wa);
 
         // Validar pouso ativo na barra de título da janela
         if !self.perch_enabled || self.engine.mode != OperatingMode::Active {
@@ -2083,7 +2094,7 @@ pub fn run_app() -> i32 {
 
         let wa = work_area();
         let init_x = (wa.right - AVATAR_WIDTH as i32 - 20).max(wa.left);
-        let init_y = (wa.bottom - AVATAR_HEIGHT as i32 - 4).max(wa.top);
+        let init_y = avatar_ground_y(wa) as i32;
 
         let title_avatar = to_wide("Leo");
         let avatar_hwnd = CreateWindowExW(
@@ -2418,7 +2429,7 @@ pub fn run_app() -> i32 {
                 vx: 0.0,
                 vy: 0.0,
                 on_ground: true,
-                ground_y: (wa.bottom - AVATAR_HEIGHT as i32).max(wa.top) as f32,
+                ground_y: avatar_ground_y(wa),
                 dragging: false,
                 drag_start_cursor: POINT { x: 0, y: 0 },
                 drag_start_win: (init_x as f32, init_y as f32),

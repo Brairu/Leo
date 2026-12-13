@@ -9,4 +9,4 @@ pub use effects::{
     render_ball_pixmap, smooth_noise_1d, solve_fabrik_2d, BallPhysics, ParticleKind, ParticlePool,
     Spring1D, BALL_SIZE,
 };
-pub use renderer::{LeoAvatar, Pose, AVATAR_HEIGHT, AVATAR_WIDTH};
+pub use renderer::{LeoAvatar, Pose, AVATAR_FOOT_PADDING, AVATAR_HEIGHT, AVATAR_WIDTH};
