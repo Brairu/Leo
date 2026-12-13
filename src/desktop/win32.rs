@@ -43,9 +43,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
     TPM_LEFTALIGN, ULW_ALPHA, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
     WM_CTLCOLORSTATIC, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WNDPROC,
-    WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_OVERLAPPED, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_SETFONT, WM_TIMER, WNDCLASSEXW,
+    WNDPROC, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    WS_VSCROLL,
 };
 
 use crate::autonomy::{
@@ -60,7 +61,7 @@ use crate::brain::{
 };
 use crate::desktop::monitor_win::{drain_monitor_actions, MonitorAction, MonitorWindow};
 use crate::desktop::vision_win::{
-    capture_screen_square, get_foreground_window_info, run_windows_ocr,
+    capture_screen_square, get_foreground_window_info, is_foreground_fullscreen, run_windows_ocr,
 };
 use crate::logging::{AppLogger, LogCategory};
 use crate::perception::{
@@ -289,6 +290,8 @@ struct AppState {
     tray_icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
     timer_ms: u32,
     monitor_frame_div: u32,
+    hidden_by_fullscreen: bool,
+    fullscreen_check_div: u32,
 
     x: f32,
     y: f32,
@@ -935,6 +938,23 @@ Casa: {}",
         self.engine.tick(dt);
         self.update_timer_cadence();
 
+        // Ocultação automática quando há app em tela cheia
+        self.fullscreen_check_div = (self.fullscreen_check_div + 1) % 15;
+        if self.fullscreen_check_div == 0 {
+            let fs = is_foreground_fullscreen(&[self.avatar_hwnd, self.bubble_hwnd, self.chat_hwnd, self.monitor.hwnd]);
+            if fs != self.hidden_by_fullscreen {
+                self.hidden_by_fullscreen = fs;
+                unsafe {
+                    if fs {
+                        ShowWindow(self.avatar_hwnd, SW_HIDE);
+                        ShowWindow(self.bubble_hwnd, SW_HIDE);
+                    } else {
+                        ShowWindow(self.avatar_hwnd, SW_SHOWNOACTIVATE);
+                    }
+                }
+            }
+        }
+
         // Troca de interesse da visão por ticks configuráveis
         if self.vision_config.enabled && !self.privacy.vision_paused {
             self.vision_tick_counter += 1;
@@ -1406,6 +1426,17 @@ unsafe extern "system" fn avatar_wnd_proc(
         }
         WM_LBUTTONDBLCLK => {
             handle_command(CMD_CHAT);
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) as i16) as f32 / 120.0;
+            APP_STATE.with(|cell| {
+                if let Some(ref mut st) = *cell.borrow_mut() {
+                    st.avatar.spin(delta * 160.0);
+                    st.engine.estimulo = (st.engine.estimulo + 0.03).clamp(0.0, 1.0);
+                    st.engine.pad.impulse(0.03, 0.08, 0.02);
+                }
+            });
             0
         }
         WM_RBUTTONUP => {
@@ -1945,6 +1976,8 @@ pub fn run_app() -> i32 {
                 tray_icon,
                 timer_ms: 16,
                 monitor_frame_div: 0,
+                hidden_by_fullscreen: false,
+                fullscreen_check_div: 0,
                 x: init_x as f32,
                 y: init_y as f32,
                 vx: 0.0,

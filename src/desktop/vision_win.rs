@@ -12,8 +12,9 @@ use windows::Storage::Streams::DataWriter;
 use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
-    SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, RGBQUAD, SRCCOPY,
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW,
+    MonitorFromWindow, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST, RGBQUAD, SRCCOPY,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Threading::{
@@ -23,7 +24,8 @@ use windows_sys::Win32::UI::Shell::{
     SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindowVisible,
 };
 
 use crate::perception::redact_text;
@@ -201,6 +203,47 @@ pub fn get_foreground_window_info(
         }
 
         Some((proc_name, title, (rc.left, rc.top, rc.right, rc.bottom)))
+    }
+}
+
+/// Detecta se a janela em primeiro plano está em modo tela cheia cobrindo o monitor inteiro.
+/// Ignora a própria área de trabalho do Explorer (`Progman`, `WorkerW`, `Shell_TrayWnd`) e `ignore_hwnds`.
+pub fn is_foreground_fullscreen(ignore_hwnds: &[HWND]) -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() || ignore_hwnds.contains(&fg) || IsWindowVisible(fg) == 0 {
+            return false;
+        }
+
+        let mut cls_buf = [0u16; 128];
+        let clen = GetClassNameW(fg, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+        if clen > 0 {
+            let cls = String::from_utf16_lossy(&cls_buf[..clen as usize]);
+            if matches!(
+                cls.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            ) {
+                return false;
+            }
+        }
+
+        let mut rc: RECT = std::mem::zeroed();
+        if GetWindowRect(fg, &mut rc) == 0 {
+            return false;
+        }
+
+        let hmon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        if hmon.is_null() {
+            return false;
+        }
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(hmon, &mut mi) == 0 {
+            return false;
+        }
+
+        let mon = mi.rcMonitor;
+        rc.left <= mon.left && rc.top <= mon.top && rc.right >= mon.right && rc.bottom >= mon.bottom
     }
 }
 

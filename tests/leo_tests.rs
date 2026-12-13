@@ -516,3 +516,16 @@ fn test_facts_extraction_pt_e_persistencia_sqlite() {
     db.set_preference("tema", "escuro").unwrap();
     assert_eq!(db.get_preference("tema").unwrap().as_deref(), Some("escuro"));
 }
+
+#[test]
+fn test_avatar_spin_scroll_e_retorno_suave() {
+    let mut av = LeoAvatar::default();
+    av.spin(180.0);
+    av.step(0.05, "Curioso", "livre", 0.0, None, (100.0, 100.0), false, 90.0);
+    assert!(av.spin_angle.abs() > 1.0, "spin deveria girar o avatar");
+
+    for _ in 0..80 {
+        av.step(0.05, "Neutro", "livre", 0.0, None, (100.0, 100.0), false, 90.0);
+    }
+    assert!(av.spin_angle.abs() < 0.5, "spin deveria retornar suavemente ao neutro");
+}

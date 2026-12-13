@@ -236,6 +236,8 @@ pub struct LeoAvatar {
     pub bob: f32,
     pub lean_x: f32,
     pub lean_deg: f32,
+    pub spin_vel: f32,
+    pub spin_angle: f32,
 
     // Olhar
     pub gaze: [f32; 2],
@@ -283,6 +285,8 @@ impl LeoAvatar {
             bob: 0.0,
             lean_x: 0.0,
             lean_deg: 0.0,
+            spin_vel: 0.0,
+            spin_angle: 0.0,
             gaze: [0.0, 0.0],
             idle_gaze: [0.0, 0.0],
             next_saccade: 1.0,
@@ -306,6 +310,11 @@ impl LeoAvatar {
 
     pub fn poke(&mut self) {
         self.poke_timer = 0.5;
+    }
+
+    /// Aplica impulso de giro divertido (ex.: scroll do mouse sobre o avatar).
+    pub fn spin(&mut self, impulse: f32) {
+        self.spin_vel = (self.spin_vel + impulse).clamp(-360.0, 360.0);
     }
 
     pub fn glance_at(&mut self, gx: f32, gy: f32, seconds: f32, sweep: bool) {
@@ -435,6 +444,12 @@ impl LeoAvatar {
         self.lean_x += (self.facing * 5.0 * self.moving_f - self.lean_x) * al;
         self.lean_deg += (self.facing * 4.0 * self.moving_f - self.lean_deg) * al;
 
+        // Giro com scroll do mouse + retorno suave à posição neutra
+        self.spin_angle += self.spin_vel * dt;
+        self.spin_vel *= (-dt * 6.0).exp();
+        self.spin_angle *= (-dt * 4.5).exp();
+        self.spin_angle = self.spin_angle.clamp(-180.0, 180.0);
+
         self.update_blink(dt);
         self.update_gaze(dt, cursor, widget_pos, dragging);
     }
@@ -543,7 +558,8 @@ impl LeoAvatar {
             jx = (self.t * 62.0).sin() * self.cur.jitter;
             jy = (self.t * 51.0).cos() * self.cur.jitter * 0.5;
         }
-        let tilt = self.cur.head_tilt + self.lean_deg;
+        let spin_tilt = (self.spin_angle * 0.15).clamp(-28.0, 28.0);
+        let tilt = self.cur.head_tilt + self.lean_deg + spin_tilt;
         let attach = (cx + self.lean_x + jx, base.1 - neck_len + jy);
         let rad = tilt.to_radians();
         let hc_x = attach.0 + rad.sin() * 20.0;

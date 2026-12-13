@@ -150,8 +150,13 @@ try {
     $avatarHwnd = Wait-ForWindow "LeoAvatarWindowClass" 6000
     Add-StepResult "AvatarWindow" ($avatarHwnd -ne [IntPtr]::Zero) "hwnd=$avatarHwnd"
 
-    Start-Sleep -Milliseconds 300
-    $visible = [LeoWin32Qa]::IsWindowVisible($avatarHwnd)
+    $swVis = [System.Diagnostics.Stopwatch]::StartNew()
+    $visible = $false
+    while ($swVis.ElapsedMilliseconds -lt 3000) {
+        $visible = [LeoWin32Qa]::IsWindowVisible($avatarHwnd)
+        if ($visible) { break }
+        Start-Sleep -Milliseconds 50
+    }
     $rc = New-Object LeoWin32Qa+RECT
     [void][LeoWin32Qa]::GetWindowRect($avatarHwnd, [ref]$rc)
     $wa = New-Object LeoWin32Qa+RECT
