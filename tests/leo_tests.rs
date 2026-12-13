@@ -676,3 +676,58 @@ fn test_effects_spring_fabrik_particulas_e_bolinha() {
     let pix = render_ball_pixmap();
     assert_eq!(pix.width(), BALL_SIZE);
 }
+
+#[test]
+fn test_rl_double_dqn_cpu_velocidade_e_aprendizado() {
+    use leo::brain::{AutonomousAction, DoubleDqnAgent};
+
+    let mut agent = DoubleDqnAgent::new(42);
+    let mut rng = StdRng::seed_from_u64(42);
+    let state = [0.8, 0.3, 0.6, 0.9, 0.6, 0.5, 0.2, 0.7];
+
+    let t0 = Instant::now();
+    for _ in 0..50 {
+        let act = agent.select_action(&state, &mut rng);
+        let r = if act == AutonomousAction::Produzir { 1.0 } else { -0.2 };
+        agent.record_and_learn(state, act, r, state);
+    }
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    assert!(elapsed_ms < 100.0, "RL CPU muito lento: {elapsed_ms} ms");
+    assert_eq!(agent.updates, 50);
+
+    let q_before = agent.q_values(&state)[AutonomousAction::Produzir as usize];
+    for _ in 0..25 {
+        agent.record_and_learn(state, AutonomousAction::Produzir, 1.0, state);
+    }
+    let q_after = agent.q_values(&state)[AutonomousAction::Produzir as usize];
+    assert!(q_after > q_before, "Double-DQN deveria aumentar Q(Produzir)");
+}
+
+#[test]
+fn test_rede_bayesiana_disponibilidade() {
+    use leo::brain::{infer_user_availability, UserStateObservation};
+
+    let deep_focus = infer_user_availability(&UserStateObservation {
+        coding_or_writing: true,
+        entertainment: false,
+        idle_secs: 1.0,
+        window_switches_per_min: 1.0,
+        recent_ocr_errors: 0,
+        music_playing: true,
+    });
+    assert!(deep_focus.p_focused > deep_focus.p_available);
+    assert!(!deep_focus.should_speak_spontaneously());
+
+    let sum = deep_focus.p_focused + deep_focus.p_frustrated + deep_focus.p_available;
+    assert!((sum - 1.0).abs() < 1e-4);
+
+    let frustrated = infer_user_availability(&UserStateObservation {
+        coding_or_writing: true,
+        entertainment: false,
+        idle_secs: 2.0,
+        window_switches_per_min: 12.0,
+        recent_ocr_errors: 3,
+        music_playing: false,
+    });
+    assert!(frustrated.p_frustrated > deep_focus.p_frustrated);
+}

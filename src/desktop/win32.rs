@@ -56,8 +56,9 @@ use crate::autonomy::{
 use crate::avatar::{render_thought_bubble, LeoAvatar, AVATAR_HEIGHT, AVATAR_WIDTH};
 use crate::brain::cfg::CfgSpeaker;
 use crate::brain::{
-    extract_facts_pt, generate_reply, list_ollama_models, CognitiveEngine, FullCognitiveContext,
-    InteractionKind, LlmBackendKind, LlmConfig, OperatingMode,
+    extract_facts_pt, generate_reply, list_ollama_models, CognitiveEngine, DoubleDqnAgent,
+    FullCognitiveContext, InteractionKind, LlmBackendKind, LlmConfig, OperatingMode,
+    UserStateObservation,
 };
 use crate::desktop::ball_win::BallWindow;
 use crate::desktop::media_win::{query_media_info, send_media_command, MediaCommand, MediaInfo};
@@ -328,6 +329,7 @@ struct AppState {
     last_save: Instant,
     last_window_category: String,
     sleep_consolidated: bool,
+    last_rl_eval: Instant,
 }
 
 thread_local! {
@@ -757,7 +759,9 @@ impl AppState {
                             self.last_anomaly_comment = now;
                             self.logger
                                 .log(LogCategory::Visao, format!("Anomalia visual: {anom}"));
-                            if self.engine.mode != OperatingMode::ModoCasa {
+                            if self.engine.mode != OperatingMode::ModoCasa
+                                && self.engine.last_availability.should_speak_spontaneously()
+                            {
                                 self.show_bubble(&format!("Ei, vi um erro na tela: {anom}"), 6);
                             }
                         }
@@ -998,6 +1002,7 @@ Genoma (Geração #{}):\r\n\
   Empatia:     {:.2} | Resiliência: {:.2}\r\n\
 ----------------------------------------\r\n\
 GOAP Objetivo: {} | Ação: {}\r\n\
+RL Ação: {} (updates: {}) | Bayes: Foco {:.0}% / Disp {:.0}% / Frust {:.0}%\r\n\
 Categoria Janela: {}\r\n\
 Mídia: {}\r\n\
 Fatos: {}\r\n\
@@ -1019,6 +1024,11 @@ Casa: {}",
             self.engine.genome.resilience,
             self.engine.current_goal.unwrap_or("nenhum"),
             self.engine.current_action.unwrap_or("livre"),
+            self.engine.last_rl_action.as_str(),
+            self.engine.rl.updates,
+            self.engine.last_availability.p_focused * 100.0,
+            self.engine.last_availability.p_available * 100.0,
+            self.engine.last_availability.p_frustrated * 100.0,
             cat,
             media_line,
             facts_summary,
@@ -1116,12 +1126,32 @@ Casa: {}",
             }
         }
 
-        // Salvar genoma e pesos SNN periodicamente
+        // Decisão RL + Rede Bayesiana a cada 3s
+        if now.duration_since(self.last_rl_eval) >= Duration::from_secs(3) {
+            self.last_rl_eval = now;
+            let cat = self.last_window_category.as_str();
+            let obs = UserStateObservation {
+                coding_or_writing: matches!(cat, "coding" | "terminal" | "docs"),
+                entertainment: matches!(cat, "media" | "gaming"),
+                idle_secs: 0.0,
+                window_switches_per_min: 2.0,
+                recent_ocr_errors: u32::from(
+                    self.last_vision.as_ref().is_some_and(|v| v.anomaly.is_some()),
+                ),
+                music_playing: self.media_info.is_playing,
+            };
+            let _ = self.engine.decide_autonomous_step(&obs);
+        }
+
+        // Salvar genoma, RL e pesos SNN periodicamente
         if now.duration_since(self.last_save) >= Duration::from_secs(30) {
             self.last_save = now;
             if let Some(ref db) = self.db {
                 let _ = db.save_genome(&self.engine.genome);
                 let _ = db.save_snn_weights(&self.engine.snn.export_weights_bytes());
+                if let Ok(json) = serde_json::to_string(&self.engine.rl) {
+                    let _ = db.set_meta("rl_policy", &json);
+                }
             }
         }
 
@@ -1587,6 +1617,9 @@ fn handle_command(cmd: usize) {
                     if let Some(ref db) = st.db {
                         let _ = db.save_genome(&st.engine.genome);
                         let _ = db.save_snn_weights(&st.engine.snn.export_weights_bytes());
+                        if let Ok(json) = serde_json::to_string(&st.engine.rl) {
+                            let _ = db.set_meta("rl_policy", &json);
+                        }
                     }
                     unsafe {
                         PostMessageW(st.avatar_hwnd, WM_CLOSE, 0, 0);
@@ -2165,6 +2198,11 @@ pub fn run_app() -> i32 {
                     workspace_config = parsed;
                 }
             }
+            if let Ok(Some(s)) = d.get_meta("rl_policy") {
+                if let Ok(parsed) = serde_json::from_str::<DoubleDqnAgent>(&s) {
+                    engine.rl = parsed;
+                }
+            }
         }
 
         let logger = AppLogger::new_default();
@@ -2291,6 +2329,7 @@ pub fn run_app() -> i32 {
                 last_save: Instant::now(),
                 last_window_category: "idle".to_string(),
                 sleep_consolidated: false,
+                last_rl_eval: Instant::now(),
             };
             st.tick();
             st.show_bubble("Oi! Estou por aqui.", 4);

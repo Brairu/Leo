@@ -4,10 +4,12 @@ use chrono::{Local, Timelike};
 use rand::rngs::StdRng;
 use rand::SeedableRng;
 
+use crate::brain::bayes::{infer_user_availability, UserAvailability, UserStateObservation};
 use crate::brain::cfg::CfgSpeaker;
 use crate::brain::genome::PersonalityGenome;
 use crate::brain::goap::{GoapPlanner, WorldState};
 use crate::brain::pad::{Emotion, PadModel, PadState};
+use crate::brain::rl::{AutonomousAction, DoubleDqnAgent, STATE_DIM};
 use crate::brain::snn::{Snn, N_SENSORY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +72,10 @@ pub struct CognitiveEngine {
     pub seguranca: f32,
     pub current_goal: Option<&'static str>,
     pub current_action: Option<&'static str>,
+    pub rl: DoubleDqnAgent,
+    pub last_rl_action: AutonomousAction,
+    pub last_rl_state: [f32; STATE_DIM],
+    pub last_availability: UserAvailability,
     rng: StdRng,
     elapsed_s: f64,
 }
@@ -94,6 +100,10 @@ impl CognitiveEngine {
             seguranca: 0.85,
             current_goal: None,
             current_action: None,
+            rl: DoubleDqnAgent::new(seed),
+            last_rl_action: AutonomousAction::Observar,
+            last_rl_state: [0.5; STATE_DIM],
+            last_availability: UserAvailability::default(),
             rng: StdRng::seed_from_u64(seed),
             elapsed_s: 0.0,
         }
@@ -249,6 +259,10 @@ impl CognitiveEngine {
             self.snn.inject(&[51, 52, 68, 69], 0.8);
         }
         let mutated = self.genome.mutate(&mut self.rng, self.elapsed_s, 0.15);
+        let rl_reward = if positive { 1.0 } else { -1.0 };
+        let next_state = self.encode_rl_state(self.last_availability);
+        self.rl
+            .record_and_learn(self.last_rl_state, self.last_rl_action, rl_reward, next_state);
         self.tick(0.05);
 
         let pad_state = self.pad.snapshot();
@@ -269,6 +283,41 @@ impl CognitiveEngine {
             pad: pad_state,
             memory_summary: summary,
         }
+    }
+
+    pub fn encode_rl_state(&self, avail: UserAvailability) -> [f32; STATE_DIM] {
+        let pad = self.pad.snapshot();
+        [
+            self.energia,
+            self.estimulo,
+            self.social,
+            self.seguranca,
+            pad.pleasure,
+            pad.arousal,
+            avail.p_focused,
+            avail.p_available,
+        ]
+    }
+
+    /// Atualiza estimativa Bayesiana do usuário e escolhe próxima ação autônoma via Double-DQN.
+    pub fn decide_autonomous_step(&mut self, obs: &UserStateObservation) -> AutonomousAction {
+        let avail = infer_user_availability(obs);
+        self.last_availability = avail;
+        let state = self.encode_rl_state(avail);
+        let action = self.rl.select_action(&state, &mut self.rng);
+        // Recompensa intrínseca leve: evita interromper foco profundo
+        let intrinsic = if action == AutonomousAction::Comentar && !avail.should_speak_spontaneously() {
+            -0.3
+        } else if action == AutonomousAction::Produzir && self.is_bored(0.45) {
+            0.4
+        } else {
+            0.05
+        };
+        self.rl
+            .record_and_learn(self.last_rl_state, self.last_rl_action, intrinsic, state);
+        self.last_rl_state = state;
+        self.last_rl_action = action;
+        action
     }
 
     /// Injeta impulso manual direto a partir do Monitor Neural.
