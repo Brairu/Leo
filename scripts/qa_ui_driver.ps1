@@ -290,7 +290,17 @@ try {
     if ($TestBall) {
         [void][LeoWin32Qa]::PostMessageW($avatarHwnd, [LeoWin32Qa]::WM_COMMAND, [IntPtr]2010, [IntPtr]::Zero)
         $ballHwnd = Wait-ForWindow "LeoBolinhaWindowClass" 3000
-        $ballOk = ($ballHwnd -ne [IntPtr]::Zero) -and ([LeoWin32Qa]::IsWindowVisible($ballHwnd))
+        $ballOk = $false
+        if ($ballHwnd -ne [IntPtr]::Zero) {
+            $swBall = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($swBall.ElapsedMilliseconds -lt 2000) {
+                if ([LeoWin32Qa]::IsWindowVisible($ballHwnd)) {
+                    $ballOk = $true
+                    break
+                }
+                Start-Sleep -Milliseconds 50
+            }
+        }
         Start-Sleep -Milliseconds 300
         [void][LeoWin32Qa]::PostMessageW($avatarHwnd, [LeoWin32Qa]::WM_COMMAND, [IntPtr]2010, [IntPtr]::Zero)
         Add-StepResult "PhysicalBallToggle" $ballOk "ballHwnd=$ballHwnd"

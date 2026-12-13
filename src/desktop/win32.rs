@@ -59,6 +59,7 @@ use crate::brain::{
     extract_facts_pt, generate_reply, list_ollama_models, CognitiveEngine, FullCognitiveContext,
     InteractionKind, LlmBackendKind, LlmConfig, OperatingMode,
 };
+use crate::desktop::ball_win::BallWindow;
 use crate::desktop::media_win::{query_media_info, send_media_command, MediaCommand, MediaInfo};
 use crate::desktop::monitor_win::{drain_monitor_actions, MonitorAction, MonitorWindow};
 use crate::desktop::vision_win::{
@@ -90,6 +91,7 @@ const CMD_MEMORIES: usize = 2006;
 const CMD_CENTER: usize = 2007;
 const CMD_QUIT: usize = 2008;
 const CMD_TOGGLE_PERCH: usize = 2009;
+const CMD_TOGGLE_BALL: usize = 2010;
 const CMD_MEDIA_TOGGLE: usize = 2011;
 const CMD_MEDIA_NEXT: usize = 2012;
 
@@ -279,6 +281,7 @@ struct AppState {
     ui_font: HFONT,
 
     monitor: MonitorWindow,
+    ball: BallWindow,
     worker_tx: Sender<WorkerResult>,
     worker_rx: Receiver<WorkerResult>,
 
@@ -479,6 +482,8 @@ impl AppState {
     fn record_interaction(&mut self, kind: InteractionKind, payload: Option<&str>) {
         if kind == InteractionKind::Poke {
             self.avatar.poke();
+        } else if kind == InteractionKind::Pet {
+            self.avatar.emit_hearts();
         }
         let outcome = self.engine.interact(kind, payload);
         if let Some(ref db) = self.db {
@@ -1158,6 +1163,7 @@ Casa: {}",
                 if self.y >= self.ground_y {
                     self.y = self.ground_y;
                     if self.vy > 60.0 {
+                        self.avatar.on_land(self.vy);
                         self.vy = -self.vy * 0.42;
                     } else {
                         self.vy = 0.0;
@@ -1203,6 +1209,19 @@ Casa: {}",
         }
 
         self.clamp_to_work_area();
+        if self.ball.active {
+            self.ball.step(dt, wa_tuple);
+            if self.ball.physics.check_kick(
+                self.x,
+                self.y,
+                AVATAR_WIDTH as f32,
+                AVATAR_HEIGHT as f32,
+            ) {
+                self.avatar.emit_sparks();
+                self.engine.estimulo = (self.engine.estimulo + 0.08).clamp(0.0, 1.0);
+                self.engine.pad.impulse(0.06, 0.08, 0.03);
+            }
+        }
         let moved_px = self.x - prev_x;
 
         let mut cur_pt = POINT { x: 0, y: 0 };
@@ -1323,13 +1342,14 @@ fn create_tray_icon(pixmap: &Pixmap) -> windows_sys::Win32::UI::WindowsAndMessag
 }
 
 fn show_context_menu(hwnd: HWND) {
-    let (is_casa, is_paused, perch_on) = APP_STATE.with(|cell| {
+    let (is_casa, is_paused, perch_on, ball_on) = APP_STATE.with(|cell| {
         let borrow = cell.borrow();
         let st = borrow.as_ref().expect("AppState ativo");
         (
             st.engine.mode == OperatingMode::ModoCasa,
             st.privacy.vision_paused,
             st.perch_enabled,
+            st.ball.active,
         )
     });
 
@@ -1361,6 +1381,14 @@ fn show_context_menu(hwnd: HWND) {
                 "Pousar em Janelas: Ativado"
             } else {
                 "Pousar em Janelas: Desativado"
+            },
+        );
+        add(
+            CMD_TOGGLE_BALL,
+            if ball_on {
+                "Bolinha Física: Ligada"
+            } else {
+                "Bolinha Física: Desligada"
             },
         );
         add(CMD_MEDIA_TOGGLE, "Mídia: Play/Pause");
@@ -1513,6 +1541,22 @@ fn handle_command(cmd: usize) {
                     };
                     st.logger.log(LogCategory::Sistema, msg);
                     st.show_bubble(msg, 3);
+                }
+            });
+        }
+        CMD_TOGGLE_BALL => {
+            APP_STATE.with(|cell| {
+                if let Some(ref mut st) = *cell.borrow_mut() {
+                    let next = !st.ball.active;
+                    let sx = (st.x - 80.0).max(20.0);
+                    let sy = (st.y - 120.0).max(20.0);
+                    st.ball.set_active(next, sx, sy);
+                    let msg = if next {
+                        "Bolinha física ativada!"
+                    } else {
+                        "Bolinha física guardada."
+                    };
+                    st.logger.log(LogCategory::Sistema, msg);
                 }
             });
         }
@@ -2140,6 +2184,7 @@ pub fn run_app() -> i32 {
         let monitor = MonitorWindow::create(&llm_config, &vision_config, &workspace_config);
         monitor.set_ia_status(&format!("Status IA: {}", llm_config.backend.label()));
         monitor.update_home_list(&workspace_config.home_dir, None);
+        let ball = BallWindow::create((init_x - 90) as f32, (init_y - 100) as f32);
 
         let (worker_tx, worker_rx) = mpsc::channel();
 
@@ -2204,6 +2249,7 @@ pub fn run_app() -> i32 {
                 dark_card_brush,
                 ui_font,
                 monitor,
+                ball,
                 worker_tx,
                 worker_rx,
                 vision_busy: false,

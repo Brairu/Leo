@@ -8,6 +8,9 @@
 
 use std::f32::consts::PI;
 
+use crate::avatar::effects::{
+    smooth_noise_1d, solve_fabrik_2d, ParticleKind, ParticlePool, Spring1D,
+};
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -261,6 +264,8 @@ pub struct LeoAvatar {
     deco_sweat: f32,
     pub energy: f32,
     pub music_playing: bool,
+    pub squash: Spring1D,
+    pub particles: ParticlePool,
     head_center: (f32, f32),
     font: Option<FontArc>,
 }
@@ -305,6 +310,8 @@ impl LeoAvatar {
             deco_sweat: 0.0,
             energy: 100.0,
             music_playing: false,
+            squash: Spring1D::default(),
+            particles: ParticlePool::default(),
             head_center: (width * 0.5, height * 0.5),
             font: load_system_font(),
         }
@@ -312,6 +319,30 @@ impl LeoAvatar {
 
     pub fn poke(&mut self) {
         self.poke_timer = 0.5;
+        self.squash.impulse(-3.2);
+        self.emit_sparks();
+    }
+
+    /// Reação física de Squash & Stretch ao aterrissar.
+    pub fn on_land(&mut self, impact_vy: f32) {
+        let strength = (impact_vy / 220.0).clamp(0.4, 3.8);
+        self.squash.impulse(strength);
+    }
+
+    pub fn emit_hearts(&mut self) {
+        let (hx, hy) = self.head_center;
+        for (dx, vy) in [(-12.0, -34.0), (0.0, -44.0), (14.0, -30.0)] {
+            self.particles
+                .spawn(ParticleKind::Heart, hx + dx, hy - 18.0, dx * 0.6, vy, 1.1);
+        }
+    }
+
+    pub fn emit_sparks(&mut self) {
+        let (hx, hy) = self.head_center;
+        for (dx, vy) in [(-16.0, -28.0), (16.0, -28.0)] {
+            self.particles
+                .spawn(ParticleKind::Spark, hx + dx, hy - 12.0, dx * 1.4, vy, 0.75);
+        }
     }
 
     /// Aplica impulso de giro divertido (ex.: scroll do mouse sobre o avatar).
@@ -464,6 +495,13 @@ impl LeoAvatar {
 
         self.update_blink(dt);
         self.update_gaze(dt, cursor, widget_pos, dragging);
+        self.squash.step(dt);
+        self.particles.step(dt);
+        if self.music_playing && !dragging && self.pose != Pose::Dormindo && ((self.t * 2.5) as i32) != (((self.t - dt) * 2.5) as i32) {
+            let (hx, hy) = self.head_center;
+            self.particles
+                .spawn(ParticleKind::MusicNote, hx + 18.0, hy - 20.0, 8.0, -26.0, 1.0);
+        }
     }
 
     fn update_blink(&mut self, dt: f32) {
@@ -561,8 +599,9 @@ impl LeoAvatar {
         let ground = self.h - 20.0;
         let track_h = 26.0;
         let track_cy = ground - 2.0 - track_h / 2.0;
-        let chassis_top = track_cy - track_h / 2.0 - 20.0 + self.bob;
-        let neck_len = 14.0 + 28.0 * self.cur.neck.clamp(0.0, 1.0);
+        let chassis_top = track_cy - track_h / 2.0 - 20.0 + self.bob + self.squash.value * 16.0;
+        let breath = smooth_noise_1d(self.t * 0.9) * 1.2;
+        let neck_len = 14.0 + 28.0 * self.cur.neck.clamp(0.0, 1.0) + breath;
         let base = (cx, chassis_top + 3.0);
 
         let (mut jx, mut jy) = (0.0_f32, 0.0_f32);
@@ -591,7 +630,54 @@ impl LeoAvatar {
         self.paint_track(pixmap, xform, cx, track_cy);
         self.paint_chassis(pixmap, xform, cx, chassis_top);
         self.paint_neck(pixmap, xform, base, attach);
+        self.paint_antenna(pixmap, xform, attach, tilt);
         self.paint_head(pixmap, xform, attach, tilt);
+        self.particles.paint(pixmap, xform);
+    }
+
+    fn paint_antenna(&self, pixmap: &mut Pixmap, xform: Transform, attach: (f32, f32), tilt: f32) {
+        let rad = tilt.to_radians();
+        let origin = (
+            attach.0 - rad.cos() * 18.0 + rad.sin() * 34.0,
+            attach.1 - rad.sin() * 18.0 - rad.cos() * 34.0,
+        );
+        let target = (
+            origin.0 + self.gaze[0] * 16.0,
+            origin.1 - 16.0 + self.gaze[1] * 8.0,
+        );
+        let pts = solve_fabrik_2d(origin, target, 9.0, 8.0);
+        let mut pb = PathBuilder::new();
+        pb.move_to(pts[0].0, pts[0].1);
+        pb.line_to(pts[1].0, pts[1].1);
+        pb.line_to(pts[2].0, pts[2].1);
+        if let Some(path) = pb.finish() {
+            let mut p = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
+            p.set_color_rgba8(0x64, 0x74, 0x8B, 255);
+            pixmap.stroke_path(
+                &path,
+                &p,
+                &Stroke {
+                    width: 2.0,
+                    line_cap: LineCap::Round,
+                    ..Stroke::default()
+                },
+                xform,
+                None,
+            );
+        }
+        let mut tip_pb = PathBuilder::new();
+        tip_pb.push_circle(pts[2].0, pts[2].1, 2.6);
+        if let Some(tip) = tip_pb.finish() {
+            let mut p = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
+            p.set_color(scale_rgb(self.cur.rgb, 1.1));
+            pixmap.fill_path(&tip, &p, FillRule::Winding, xform, None);
+        }
     }
 
     fn paint_shadow(&self, pixmap: &mut Pixmap, xform: Transform, cx: f32, ground: f32) {

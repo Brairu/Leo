@@ -644,3 +644,35 @@ fn test_fts5_polarmem_world_graph_e_consolidacao_sono() {
     let purged = db.purge_old_records(1).unwrap();
     assert!(purged >= 1);
 }
+
+#[test]
+fn test_effects_spring_fabrik_particulas_e_bolinha() {
+    use leo::avatar::{
+        render_ball_pixmap, smooth_noise_1d, solve_fabrik_2d, BallPhysics, ParticleKind,
+        ParticlePool, Spring1D, BALL_SIZE,
+    };
+
+    let mut sp = Spring1D::default();
+    sp.impulse(3.0);
+    sp.step(0.016);
+    assert!(sp.value.abs() > 0.0);
+
+    let n = smooth_noise_1d(1.25);
+    assert!((-1.0..=1.0).contains(&n));
+
+    let chain = solve_fabrik_2d((0.0, 0.0), (12.0, -10.0), 9.0, 8.0);
+    assert!((chain[0].0 - 0.0).abs() < 1e-3);
+    assert!((chain[2].0 - 12.0).abs() < 1.0);
+
+    let mut pool = ParticlePool::default();
+    pool.spawn(ParticleKind::Heart, 50.0, 50.0, 0.0, -20.0, 0.8);
+    assert_eq!(pool.active_count(), 1);
+    pool.step(1.0);
+    assert_eq!(pool.active_count(), 0);
+
+    let mut ball = BallPhysics::new(100.0, 100.0);
+    ball.step(0.03, (0, 0, 1000, 700));
+    assert!(ball.check_kick(90.0, 20.0, 160.0, 180.0));
+    let pix = render_ball_pixmap();
+    assert_eq!(pix.width(), BALL_SIZE);
+}
