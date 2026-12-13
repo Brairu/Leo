@@ -323,6 +323,8 @@ struct AppState {
     last_media_poll: Instant,
     last_tick: Instant,
     last_save: Instant,
+    last_window_category: String,
+    sleep_consolidated: bool,
 }
 
 thread_local! {
@@ -333,19 +335,34 @@ thread_local! {
 
 impl AppState {
     fn build_full_context(&self) -> FullCognitiveContext {
+        self.build_full_context_for_query(None)
+    }
+
+    fn build_full_context_for_query(&self, query: Option<&str>) -> FullCognitiveContext {
         let pad = self.engine.pad.snapshot();
-        let memories = self
+        let mut memories: Vec<String> = self
             .db
             .as_ref()
-            .and_then(|d| d.list_memories(5, None).ok())
+            .and_then(|d| d.list_memories(4, None).ok())
             .unwrap_or_default()
             .into_iter()
             .map(|m| m.summary)
             .collect();
+        if let Some(q) = query {
+            if let Some(ref d) = self.db {
+                if let Ok(hits) = d.search_memories_hybrid(q, 3) {
+                    for h in hits {
+                        if !memories.contains(&h.summary) {
+                            memories.push(h.summary);
+                        }
+                    }
+                }
+            }
+        }
         let known_facts = self
             .db
             .as_ref()
-            .and_then(|d| d.list_facts(8).ok())
+            .and_then(|d| d.list_consistent_facts(8).ok())
             .unwrap_or_default()
             .into_iter()
             .map(|f| f.format_human())
@@ -502,7 +519,7 @@ impl AppState {
     fn dispatch_chat_ai(&mut self, user_message: String, fallback_reply: String) {
         self.chat_busy = true;
         self.monitor.set_ia_status("Status IA: Gerando resposta...");
-        let ctx = self.build_full_context();
+        let ctx = self.build_full_context_for_query(Some(&user_message));
         let prompt = ctx.build_chat_prompt(&user_message);
         let cfg = self.llm_config.clone();
         let tx = self.worker_tx.clone();
@@ -739,6 +756,16 @@ impl AppState {
                                 self.show_bubble(&format!("Ei, vi um erro na tela: {anom}"), 6);
                             }
                         }
+                    }
+                    if snap.app_category != self.last_window_category {
+                        if let Some(ref db) = self.db {
+                            let _ = db.record_world_transition(
+                                &self.last_window_category,
+                                "switch_window",
+                                &snap.app_category,
+                            );
+                        }
+                        self.last_window_category = snap.app_category.clone();
                     }
                     self.last_vision = Some(snap);
                 }
@@ -1008,6 +1035,21 @@ Casa: {}",
 
         self.engine.tick(dt);
         self.update_timer_cadence();
+
+        // Consolidação de memórias ao entrar em ciclo de sono
+        if self.engine.mode == OperatingMode::Sleeping {
+            if !self.sleep_consolidated {
+                self.sleep_consolidated = true;
+                if let Some(ref db) = self.db {
+                    if let Ok(Some(summary)) = db.consolidate_sleep() {
+                        self.logger.log(LogCategory::Sistema, summary);
+                    }
+                    let _ = db.purge_old_records(300);
+                }
+            }
+        } else {
+            self.sleep_consolidated = false;
+        }
 
         // Polling assíncrono de mídia do Windows (SMTC) a cada 2.5s
         if !self.media_poll_busy
@@ -2201,6 +2243,8 @@ pub fn run_app() -> i32 {
                 last_media_poll: Instant::now() - Duration::from_secs(5),
                 last_tick: Instant::now(),
                 last_save: Instant::now(),
+                last_window_category: "idle".to_string(),
+                sleep_consolidated: false,
             };
             st.tick();
             st.show_bubble("Oi! Estou por aqui.", 4);

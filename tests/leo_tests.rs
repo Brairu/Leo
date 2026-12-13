@@ -597,3 +597,50 @@ fn test_attention_6d_som_curiosidade_e_anomalia() {
     assert!(detect_visual_anomaly("Traceback (most recent call last):").is_some());
     assert!(detect_visual_anomaly("Tudo compilado com sucesso").is_none());
 }
+
+#[test]
+fn test_fts5_polarmem_world_graph_e_consolidacao_sono() {
+    use leo::brain::FactTriple;
+
+    let db = MemoryDb::open_in_memory().unwrap();
+    let pad = PadState {
+        pleasure: 0.7,
+        arousal: 0.6,
+        dominance: 0.5,
+        label: Emotion::Feliz,
+    };
+
+    db.add_memory("episodic", "Compilando projeto Rust com tiny-skia", pad).unwrap();
+    db.add_memory("episodic", "Ajustando janela do navegador", pad).unwrap();
+
+    let hits = db.search_memories_hybrid("Rust tiny", 5).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert!(hits[0].summary.contains("Rust"));
+
+    // PolarMem: NOT_HAS deve suprimir HAS contraditório
+    db.upsert_fact(&FactTriple {
+        subject: "usuario".to_string(),
+        predicate: "gosta_de".to_string(),
+        object: "cafe".to_string(),
+        confidence: 0.9,
+        polarity: -1,
+    })
+    .unwrap();
+    assert_eq!(
+        db.check_fact_polarity("usuario", "gosta_de", "cafe").unwrap(),
+        Some(-1)
+    );
+    let consistent = db.list_consistent_facts(10).unwrap();
+    assert!(consistent.iter().any(|f| f.object == "cafe" && f.polarity == -1));
+
+    // Grafo de Mundo + detecção de ciclos
+    db.record_world_transition("coding", "switch", "terminal").unwrap();
+    db.record_world_transition("terminal", "switch", "coding").unwrap();
+    assert!(db.has_cycle_from("coding", 4).unwrap());
+
+    // Consolidação no sono e limpeza
+    let cons = db.consolidate_sleep().unwrap();
+    assert!(cons.is_some());
+    let purged = db.purge_old_records(1).unwrap();
+    assert!(purged >= 1);
+}
