@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use chrono::Utc;
 use rusqlite::{params, Connection, Result};
 
+use crate::brain::facts::FactTriple;
 use crate::brain::genome::PersonalityGenome;
 use crate::brain::pad::PadState;
 use crate::perception::privacy::redact_text;
@@ -95,6 +96,23 @@ impl MemoryDb {
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 version INTEGER NOT NULL DEFAULT 1,
                 weights_blob BLOB NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS facts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subject TEXT NOT NULL,
+                predicate TEXT NOT NULL,
+                object TEXT NOT NULL,
+                confidence REAL NOT NULL DEFAULT 0.85,
+                polarity INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(subject, predicate, object)
+            );
+
+            CREATE TABLE IF NOT EXISTS preferences (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
@@ -251,6 +269,72 @@ impl MemoryDb {
         let mut rows = stmt.query([])?;
         if let Some(row) = rows.next()? {
             Ok(Some(row.get::<_, Vec<u8>>(0)?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Insere ou atualiza um fato semântico no grafo de conhecimento (aplicando `redact_text`).
+    pub fn upsert_fact(&self, fact: &FactTriple) -> Result<()> {
+        let subj = redact_text(&fact.subject);
+        let pred = redact_text(&fact.predicate);
+        let obj = redact_text(&fact.object);
+        let pol = if fact.polarity < 0 { -1 } else { 1 };
+        self.conn.execute(
+            "INSERT INTO facts (subject, predicate, object, confidence, polarity, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))
+             ON CONFLICT(subject, predicate, object) DO UPDATE SET
+               confidence = excluded.confidence,
+               polarity = excluded.polarity,
+               updated_at = datetime('now')",
+            params![subj, pred, obj, fact.confidence as f64, pol],
+        )?;
+        Ok(())
+    }
+
+    /// Lista fatos semânticos armazenados por ordem de atualização recente.
+    pub fn list_facts(&self, limit: usize) -> Result<Vec<FactTriple>> {
+        let safe_limit = limit.clamp(1, 50) as i64;
+        let mut stmt = self.conn.prepare(
+            "SELECT subject, predicate, object, confidence, polarity FROM facts
+             ORDER BY updated_at DESC, id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![safe_limit], |row| {
+            let pol_raw: i64 = row.get(4)?;
+            Ok(FactTriple {
+                subject: row.get(0)?,
+                predicate: row.get(1)?,
+                object: redact_text(&row.get::<_, String>(2)?),
+                confidence: row.get::<_, f64>(3)? as f32,
+                polarity: if pol_raw < 0 { -1 } else { 1 },
+            })
+        })?;
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(item?);
+        }
+        Ok(out)
+    }
+
+    /// Salva preferência persistente do usuário/organismo.
+    pub fn set_preference(&self, key: &str, value: &str) -> Result<()> {
+        let safe_val = redact_text(value);
+        self.conn.execute(
+            "INSERT INTO preferences (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+            params![key, safe_val],
+        )?;
+        Ok(())
+    }
+
+    /// Lê preferência persistente.
+    pub fn get_preference(&self, key: &str) -> Result<Option<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT value FROM preferences WHERE key = ?1")?;
+        let mut rows = stmt.query(params![key])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(row.get::<_, String>(0)?))
         } else {
             Ok(None)
         }

@@ -21,6 +21,7 @@ pub struct FullCognitiveContext {
     pub vision_focus: String,
     pub recent_chat: Vec<(String, String)>,
     pub recent_memories: Vec<String>,
+    pub known_facts: Vec<String>,
     pub home_files: Vec<String>,
 }
 
@@ -59,6 +60,17 @@ impl FullCognitiveContext {
                 .join("\n")
         };
 
+        let facts_block = if self.known_facts.is_empty() {
+            "  (nenhum fato aprendido ainda)".to_string()
+        } else {
+            self.known_facts
+                .iter()
+                .take(8)
+                .map(|f| format!("  - {f}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
         let home_block = if self.home_files.is_empty() {
             "nenhum".to_string()
         } else {
@@ -82,6 +94,7 @@ Responda sempre em português do Brasil, com personalidade própria e concisão.
 - Categoria da janela ativa: {} | Foco visual: {}\n\
 - Texto visto pelo OCR agora:\n{}\n\n\
 [MEMÓRIAS RECENTES]\n{}\n\n\
+[FATOS SEMÂNTICOS CONHECIDOS]\n{}\n\n\
 [HISTÓRICO DE CHAT]\n{}\n\n\
 [ARQUIVOS NA CASA]\n{}\n",
             self.emotion,
@@ -105,6 +118,7 @@ Responda sempre em português do Brasil, com personalidade própria e concisão.
             self.vision_focus,
             ocr_snippet,
             mem_block,
+            facts_block,
             chat_block,
             home_block,
         )

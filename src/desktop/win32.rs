@@ -55,8 +55,8 @@ use crate::autonomy::{
 use crate::avatar::{render_thought_bubble, LeoAvatar, AVATAR_HEIGHT, AVATAR_WIDTH};
 use crate::brain::cfg::CfgSpeaker;
 use crate::brain::{
-    generate_reply, list_ollama_models, CognitiveEngine, FullCognitiveContext, InteractionKind,
-    LlmBackendKind, LlmConfig, OperatingMode,
+    extract_facts_pt, generate_reply, list_ollama_models, CognitiveEngine, FullCognitiveContext,
+    InteractionKind, LlmBackendKind, LlmConfig, OperatingMode,
 };
 use crate::desktop::monitor_win::{drain_monitor_actions, MonitorAction, MonitorWindow};
 use crate::desktop::vision_win::{
@@ -324,6 +324,14 @@ impl AppState {
             .into_iter()
             .map(|m| m.summary)
             .collect();
+        let known_facts = self
+            .db
+            .as_ref()
+            .and_then(|d| d.list_facts(8).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|f| f.format_human())
+            .collect();
         let home_files = if !self.workspace_config.home_dir.trim().is_empty() {
             list_home_files(Path::new(self.workspace_config.home_dir.trim()))
         } else {
@@ -356,6 +364,7 @@ impl AppState {
             vision_focus,
             recent_chat: self.recent_chat.clone(),
             recent_memories: memories,
+            known_facts,
             home_files,
         }
     }
@@ -441,6 +450,18 @@ impl AppState {
 
         if kind == InteractionKind::Text {
             if let Some(user_txt) = payload {
+                let extracted = extract_facts_pt(user_txt);
+                if !extracted.is_empty() {
+                    for fact in &extracted {
+                        if let Some(ref db) = self.db {
+                            let _ = db.upsert_fact(fact);
+                        }
+                        self.logger.log(
+                            LogCategory::Sistema,
+                            format!("Fato aprendido: {}", fact.format_human()),
+                        );
+                    }
+                }
                 self.recent_chat.push(("Você".to_string(), user_txt.to_string()));
                 if self.recent_chat.len() > 12 {
                     self.recent_chat.remove(0);
@@ -847,6 +868,21 @@ impl AppState {
             .as_ref()
             .map(|v| v.app_category.as_str())
             .unwrap_or("idle");
+        let facts_summary = self
+            .db
+            .as_ref()
+            .and_then(|d| d.list_facts(4).ok())
+            .map(|list| {
+                if list.is_empty() {
+                    "(nenhum)".to_string()
+                } else {
+                    list.iter()
+                        .map(|f| f.format_human())
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                }
+            })
+            .unwrap_or_else(|| "(nenhum)".to_string());
         format!(
             "Estado: {} (SNN: {}) | Modo: {}\r\n\
 PAD: P={:.2}  A={:.2}  D={:.2}\r\n\
@@ -859,6 +895,7 @@ Genoma (Geração #{}):\r\n\
 ----------------------------------------\r\n\
 GOAP Objetivo: {} | Ação: {}\r\n\
 Categoria Janela: {}\r\n\
+Fatos: {}\r\n\
 Casa: {}",
             pad.label.as_str(),
             self.engine.snn.dominant_output_state(),
@@ -878,6 +915,7 @@ Casa: {}",
             self.engine.current_goal.unwrap_or("nenhum"),
             self.engine.current_action.unwrap_or("livre"),
             cat,
+            facts_summary,
             if self.workspace_config.home_dir.is_empty() {
                 "(não configurada)"
             } else {

@@ -310,6 +310,7 @@ fn test_full_context_prompt_inclui_visao_pad_chat_genoma() {
         vision_focus: "Cursor".to_string(),
         recent_chat: vec![("Você".to_string(), "Oi Leo".to_string())],
         recent_memories: vec!["Usuário programando em Rust".to_string()],
+        known_facts: vec!["usuario nome Carlos".to_string()],
         home_files: vec!["diario_leo_1.md".to_string()],
     };
 
@@ -493,4 +494,25 @@ fn test_snn_weights_sqlite_roundtrip() {
     s2.import_weights_bytes(&loaded).unwrap();
     assert_eq!(s1.weights_sh(), s2.weights_sh());
     assert_eq!(s1.weights_ho(), s2.weights_ho());
+}
+
+#[test]
+fn test_facts_extraction_pt_e_persistencia_sqlite() {
+    use leo::brain::extract_facts_pt;
+
+    let frase = "Oi Leo, meu nome é Carlos, eu gosto de café, eu não gosto de bugs e meu email joao@exemplo.com";
+    let facts = extract_facts_pt(frase);
+    assert!(facts.iter().any(|f| f.predicate == "nome" && f.object == "Carlos" && f.polarity == 1));
+    assert!(facts.iter().any(|f| f.predicate == "gosta_de" && f.object == "café" && f.polarity == 1));
+    assert!(facts.iter().any(|f| f.predicate == "gosta_de" && f.object.contains("bugs") && f.polarity == -1));
+
+    let db = MemoryDb::open_in_memory().unwrap();
+    for f in &facts {
+        db.upsert_fact(f).unwrap();
+    }
+    let stored = db.list_facts(10).unwrap();
+    assert!(stored.len() >= 3);
+
+    db.set_preference("tema", "escuro").unwrap();
+    assert_eq!(db.get_preference("tema").unwrap().as_deref(), Some("escuro"));
 }
