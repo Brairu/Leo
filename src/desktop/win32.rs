@@ -59,6 +59,7 @@ use crate::brain::{
     extract_facts_pt, generate_reply, list_ollama_models, CognitiveEngine, FullCognitiveContext,
     InteractionKind, LlmBackendKind, LlmConfig, OperatingMode,
 };
+use crate::desktop::media_win::{query_media_info, send_media_command, MediaCommand, MediaInfo};
 use crate::desktop::monitor_win::{drain_monitor_actions, MonitorAction, MonitorWindow};
 use crate::desktop::vision_win::{
     capture_screen_square, get_foreground_window_hwnd_and_rect, get_foreground_window_info,
@@ -88,6 +89,8 @@ const CMD_MEMORIES: usize = 2006;
 const CMD_CENTER: usize = 2007;
 const CMD_QUIT: usize = 2008;
 const CMD_TOGGLE_PERCH: usize = 2009;
+const CMD_MEDIA_TOGGLE: usize = 2011;
+const CMD_MEDIA_NEXT: usize = 2012;
 
 const CHAT_ID_HISTORY: i32 = 3001;
 const CHAT_ID_INPUT: i32 = 3002;
@@ -107,6 +110,7 @@ enum WorkerResult {
     VisionReady(VisionSnapshot),
     OllamaModels(Result<Vec<String>, String>),
     ProducedArtifact(Result<ProducedFile, String>, String),
+    MediaUpdated(MediaInfo),
 }
 
 fn to_wide(s: &str) -> Vec<u16> {
@@ -311,6 +315,9 @@ struct AppState {
     perch_enabled: bool,
     perched_hwnd: isize,
     perch_surface: Option<PerchSurface>,
+    media_info: MediaInfo,
+    media_poll_busy: bool,
+    last_media_poll: Instant,
     last_tick: Instant,
     last_save: Instant,
 }
@@ -704,6 +711,11 @@ impl AppState {
                     }
                     self.last_vision = Some(snap);
                 }
+                WorkerResult::MediaUpdated(info) => {
+                    self.media_poll_busy = false;
+                    self.avatar.music_playing = info.is_playing;
+                    self.media_info = info;
+                }
                 WorkerResult::OllamaModels(res) => match res {
                     Ok(models) => {
                         self.logger.log(
@@ -893,6 +905,25 @@ impl AppState {
                 }
             })
             .unwrap_or_else(|| "(nenhum)".to_string());
+        let media_line = if self.media_info.has_session {
+            let state = if self.media_info.is_playing {
+                "Tocando"
+            } else {
+                "Pausado"
+            };
+            let title = if self.media_info.title.is_empty() {
+                "Faixa sem título"
+            } else {
+                &self.media_info.title
+            };
+            if self.media_info.artist.is_empty() {
+                format!("{state} — {title}")
+            } else {
+                format!("{state} — {} - {title}", self.media_info.artist)
+            }
+        } else {
+            "Nenhuma sessão ativa".to_string()
+        };
         format!(
             "Estado: {} (SNN: {}) | Modo: {}\r\n\
 PAD: P={:.2}  A={:.2}  D={:.2}\r\n\
@@ -905,6 +936,7 @@ Genoma (Geração #{}):\r\n\
 ----------------------------------------\r\n\
 GOAP Objetivo: {} | Ação: {}\r\n\
 Categoria Janela: {}\r\n\
+Mídia: {}\r\n\
 Fatos: {}\r\n\
 Casa: {}",
             pad.label.as_str(),
@@ -925,6 +957,7 @@ Casa: {}",
             self.engine.current_goal.unwrap_or("nenhum"),
             self.engine.current_action.unwrap_or("livre"),
             cat,
+            media_line,
             facts_summary,
             if self.workspace_config.home_dir.is_empty() {
                 "(não configurada)"
@@ -944,6 +977,19 @@ Casa: {}",
 
         self.engine.tick(dt);
         self.update_timer_cadence();
+
+        // Polling assíncrono de mídia do Windows (SMTC) a cada 2.5s
+        if !self.media_poll_busy
+            && now.duration_since(self.last_media_poll) >= Duration::from_millis(2500)
+        {
+            self.media_poll_busy = true;
+            self.last_media_poll = now;
+            let tx = self.worker_tx.clone();
+            std::thread::spawn(move || {
+                let info = query_media_info();
+                let _ = tx.send(WorkerResult::MediaUpdated(info));
+            });
+        }
 
         // Ocultação automática quando há app em tela cheia
         self.fullscreen_check_div = (self.fullscreen_check_div + 1) % 15;
@@ -1244,6 +1290,8 @@ fn show_context_menu(hwnd: HWND) {
                 "Pousar em Janelas: Desativado"
             },
         );
+        add(CMD_MEDIA_TOGGLE, "Mídia: Play/Pause");
+        add(CMD_MEDIA_NEXT, "Mídia: Próxima Faixa");
         add(CMD_MEMORIES, "Ver Status e Memórias");
         add(CMD_CENTER, "Trazer para o Canto");
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
@@ -1394,6 +1442,27 @@ fn handle_command(cmd: usize) {
                     st.show_bubble(msg, 3);
                 }
             });
+        }
+        CMD_MEDIA_TOGGLE | CMD_MEDIA_NEXT => {
+            let cmd_kind = if cmd == CMD_MEDIA_TOGGLE {
+                MediaCommand::TogglePlayPause
+            } else {
+                MediaCommand::Next
+            };
+            let tx_logger = APP_STATE.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .map(|st| (st.worker_tx.clone(), st.logger.clone()))
+            });
+            if let Some((tx, logger)) = tx_logger {
+                std::thread::spawn(move || {
+                    match send_media_command(cmd_kind) {
+                        Ok(()) => logger.log(LogCategory::Sistema, "Comando de mídia SMTC enviado."),
+                        Err(e) => logger.log(LogCategory::Sistema, format!("Mídia SMTC: {e}")),
+                    }
+                    let _ = tx.send(WorkerResult::MediaUpdated(query_media_info()));
+                });
+            }
         }
         CMD_QUIT => {
             APP_STATE.with(|cell| {
@@ -2094,6 +2163,9 @@ pub fn run_app() -> i32 {
                 perch_enabled: true,
                 perched_hwnd: 0,
                 perch_surface: None,
+                media_info: MediaInfo::default(),
+                media_poll_busy: false,
+                last_media_poll: Instant::now() - Duration::from_secs(5),
                 last_tick: Instant::now(),
                 last_save: Instant::now(),
             };

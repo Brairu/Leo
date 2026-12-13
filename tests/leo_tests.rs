@@ -545,3 +545,21 @@ fn test_compute_window_perch_valido_e_limites() {
     assert!(compute_window_perch((200, 220, 320, 700), wa, 160, 180).is_none());
     assert!(compute_window_perch((200, 30, 900, 700), wa, 160, 180).is_none());
 }
+
+#[test]
+fn test_avatar_pulso_ritmico_musica() {
+    let mut av = LeoAvatar::default();
+    av.music_playing = true;
+    av.step(0.05, "Neutro", "livre", 0.0, None, (100.0, 100.0), false, 90.0);
+    assert!(av.bob.abs() > 0.0, "avatar deve pulsar suavemente quando musica toca");
+}
+
+#[cfg(windows)]
+#[test]
+fn test_media_smtc_query_nao_crasha() {
+    use leo::desktop::media_win::query_media_info;
+
+    let info = query_media_info();
+    // Mesmo sem player aberto, deve retornar estrutura válida sem panic
+    let _ = (info.has_session, info.is_playing, info.title, info.artist);
+}

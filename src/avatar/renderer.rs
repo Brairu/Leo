@@ -260,6 +260,7 @@ pub struct LeoAvatar {
     deco_zzz: f32,
     deco_sweat: f32,
     pub energy: f32,
+    pub music_playing: bool,
     head_center: (f32, f32),
     font: Option<FontArc>,
 }
@@ -303,6 +304,7 @@ impl LeoAvatar {
             deco_zzz: 0.0,
             deco_sweat: 0.0,
             energy: 100.0,
+            music_playing: false,
             head_center: (width * 0.5, height * 0.5),
             font: load_system_font(),
         }
@@ -440,9 +442,19 @@ impl LeoAvatar {
             self.facing = if moved_px > 0.0 { 1.0 } else { -1.0 };
         }
         self.bob = (self.phase * 0.38).sin() * 1.5 * self.moving_f;
+        if self.music_playing && !dragging && self.pose != Pose::Dormindo {
+            // Pulso rítmico sutil (~112 BPM, <= 4% de variação visual)
+            let beat = (self.t * 11.7).sin();
+            self.bob += beat * 1.3;
+        }
         let al = 1.0 - (-dt * 6.0).exp();
         self.lean_x += (self.facing * 5.0 * self.moving_f - self.lean_x) * al;
-        self.lean_deg += (self.facing * 4.0 * self.moving_f - self.lean_deg) * al;
+        let music_tilt = if self.music_playing && !dragging && self.pose != Pose::Dormindo {
+            (self.t * 5.85).sin() * 2.5
+        } else {
+            0.0
+        };
+        self.lean_deg += (self.facing * 4.0 * self.moving_f + music_tilt - self.lean_deg) * al;
 
         // Giro com scroll do mouse + retorno suave à posição neutra
         self.spin_angle += self.spin_vel * dt;

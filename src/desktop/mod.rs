@@ -1,6 +1,8 @@
 //! Host desktop nativo (Windows Win32).
 
 #[cfg(windows)]
+pub mod media_win;
+#[cfg(windows)]
 pub mod monitor_win;
 #[cfg(windows)]
 pub mod vision_win;
