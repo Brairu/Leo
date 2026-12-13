@@ -1,4 +1,4 @@
-# UI & Física Spec — Leo v2 (Rust Nativo)
+# UI & Física Spec — Leo (Rust Nativo)
 
 ## 1. Avatar Desktop (`src/avatar/renderer.rs`)
 

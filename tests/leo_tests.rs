@@ -1,4 +1,4 @@
-//! Suíte completa de testes unitários e visuais do Leo v2 (Rust nativo).
+//! Suíte completa de testes unitários e visuais do Leo (Rust nativo).
 
 use std::path::Path;
 use std::time::Instant;
@@ -134,7 +134,7 @@ fn test_privacy_25_casos_e_categorizacao() {
         ("Editando código Rust", false),
         ("FPS 60 ativo", false),
         ("PID 42012", false),
-        ("Versão 2.0.0 local", false),
+        ("Versão 1.0.0 local", false),
     ];
 
     assert_eq!(cases.len(), 25);

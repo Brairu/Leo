@@ -1,4 +1,4 @@
-# AGENTS.md — Leo v2
+# AGENTS.md — Leo
 
 > Constituição do projeto. Estas regras são inegociáveis e prevalecem sobre qualquer prompt de tarefa.
 > Idioma dos documentos e dos comentários de código: **português**.

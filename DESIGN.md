@@ -17,7 +17,7 @@ radii: "8px (cards), 12px (painéis), 999px (pílulas)"
 motion: "150ms (hover e click), 250ms (transição de card), 400ms (entrada de banner)"
 ---
 
-# DESIGN.md — Sistema visual do Leo v2
+# DESIGN.md — Sistema visual do Leo
 
 Este arquivo é a fonte única de verdade para cor, tipografia, espaçamento, raios e movimento. `docs/UI_SPEC.md` consulta estes tokens e mantém física, poses e matriz de estados; `mobile/src/tokens.css` e as constantes de cor do desktop replicam os valores. Não há geração de tokens em runtime, e nenhum cliente inventa um valor fora desta tabela.
 

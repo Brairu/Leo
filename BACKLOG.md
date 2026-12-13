@@ -1,4 +1,4 @@
-# BACKLOG — Leo v2 (Rust Nativo Local)
+# BACKLOG — Leo (Rust Nativo Local)
 
 - **R01 (Concluído):** Setup do projeto Rust (`Cargo.toml`, MSVC, `tiny-skia`, `ab_glyph`, `rusqlite`, `windows-sys`).
 - **R02 (Concluído):** Núcleo cognitivo puro (`SNN`, `PAD`, `GOAP`, `CFG`, `PersonalityGenome`, `CognitiveEngine`), privacidade (`PrivacyGuard`, `redact_text`, `categorize_activity`) e persistência (`MemoryDb` SQLite WAL).

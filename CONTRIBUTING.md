@@ -1,4 +1,4 @@
-# Contribuindo para o Leo v2
+# Contribuindo para o Leo
 
 Este repositório é público e todas as alterações na branch `main` passam por **Pull Request** com revisão e aprovação obrigatória de `@Brairu`.
 

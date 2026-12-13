@@ -1,4 +1,4 @@
-# Arquitetura — Leo v2 (Rust Nativo Local)
+# Arquitetura — Leo (Rust Nativo Local)
 
 Aplicação desktop 100% local em Rust, compilada em executável único (`leo.exe`), sem servidor HTTP/WebSocket.
 

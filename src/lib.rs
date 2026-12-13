@@ -1,4 +1,4 @@
-//! Biblioteca principal do Leo v2 (núcleo cognitivo, privacidade, autonomia, storage, avatar e host desktop).
+//! Biblioteca principal do Leo (núcleo cognitivo, privacidade, autonomia, storage, avatar e host desktop).
 
 pub mod autonomy;
 pub mod avatar;

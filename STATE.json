@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "project": "leo-v2-rust",
+  "project": "leo",
   "updated_at": "2026-12-12",
   "architecture": "100% local Rust native desktop (sem servidor)",
   "active_task": "R06",

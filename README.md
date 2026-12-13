@@ -1,4 +1,4 @@
-# Leo v2 — Mascote de Desktop Nativo em Rust
+# Leo — Mascote de Desktop Nativo em Rust
 
 Aplicação desktop 100% local para Windows (`leo.exe`), **sem servidor e sem navegador**.
 

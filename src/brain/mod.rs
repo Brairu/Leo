@@ -1,4 +1,4 @@
-//! Núcleo cognitivo do Leo v2 (SNN, PAD, GOAP, CFG, Genoma, Contexto, LLM e Engine).
+//! Núcleo cognitivo do Leo (SNN, PAD, GOAP, CFG, Genoma, Contexto, LLM e Engine).
 
 pub mod cfg;
 pub mod context;

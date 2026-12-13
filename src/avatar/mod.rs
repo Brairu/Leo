@@ -1,4 +1,4 @@
-//! Avatar 2D vetorial do Leo v2 (fiel a `Partes avulsas/leo/body/avatar.py`).
+//! Avatar 2D vetorial do Leo (fiel a `Partes avulsas/leo/body/avatar.py`).
 
 pub mod bubble;
 pub mod renderer;

@@ -1,8 +1,8 @@
 [package]
 name = "leo"
-version = "2.0.0"
+version = "1.0.0"
 edition = "2021"
-description = "Leo v2 — Mascote de desktop 100% local em Rust nativo"
+description = "Leo — Mascote de desktop 100% local em Rust nativo"
 
 [lib]
 name = "leo"

@@ -1,4 +1,4 @@
-//! Módulo de percepção, privacidade e visão do Leo v2.
+//! Módulo de percepção, privacidade e visão do Leo.
 
 pub mod privacy;
 pub mod vision;

@@ -1,10 +1,10 @@
-# COMPLIANCE.md — Privacidade e acessibilidade do Leo v2
+# COMPLIANCE.md — Privacidade e acessibilidade do Leo
 
 Guia carregado por demanda para tarefas que tocam dado pessoal, captura de tela, leitura de janela ou interface. `AGENTS.md` §4 é a regra não negociável; aqui estão os detalhes operacionais de LGPD e WCAG AA. Campos que dependem de decisão jurídica real ficam marcados como **pendente** — nenhum dado legal, depoimento ou prazo foi inventado.
 
 ## 1. LGPD — dados pessoais
 
-| Exigência | Aplicação no Leo v2 |
+| Exigência | Aplicação no Leo |
 |---|---|
 | Minimização | Coletar apenas o necessário para o estado do organismo. Categoria de atividade no lugar de título de janela; resumo no lugar de texto integral de tela. |
 | Base legal e finalidade | **Pendente de decisão do controlador.** Registrar a base invocada e a finalidade antes de qualquer operação real com dados de terceiros. |

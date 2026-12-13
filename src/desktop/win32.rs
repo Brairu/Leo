@@ -1,4 +1,4 @@
-//! Host nativo Windows (Win32) para o Leo v2:
+//! Host nativo Windows (Win32) para o Leo:
 //! - Janela transparente UpdateLayeredWindow (60 FPS ativo / 15 FPS modo_casa)
 //! - Balão de pensamento flutuante + Janela de Chat nativa
 //! - Painel Monitor Neural (SNN 470 neurônios, IA Ollama/GGUF, Visão/OCR, Casa e Logs)
@@ -1252,7 +1252,7 @@ fn handle_command(cmd: usize) {
                 Some((st.avatar_hwnd, text))
             });
             if let Some((hwnd, text)) = info {
-                let title = to_wide("Leo v2 — Status e Memórias");
+                let title = to_wide("Leo — Status e Memórias");
                 let body = to_wide(&text);
                 unsafe {
                     MessageBoxW(hwnd, body.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION);
@@ -1576,7 +1576,7 @@ pub fn run_app() -> i32 {
             null(),
         );
 
-        let title_chat = to_wide("Leo v2 — Chat");
+        let title_chat = to_wide("Leo — Chat");
         let chat_hwnd = CreateWindowExW(
             WS_EX_TOPMOST,
             chat_cls.as_ptr(),
@@ -1720,7 +1720,7 @@ pub fn run_app() -> i32 {
         }
 
         let logger = AppLogger::new_default();
-        logger.log(LogCategory::Sistema, "Leo v2 Rust nativo iniciado.");
+        logger.log(LogCategory::Sistema, "Leo Rust nativo iniciado.");
 
         let monitor = MonitorWindow::create(&llm_config, &vision_config, &workspace_config);
         monitor.set_ia_status(&format!("Status IA: {}", llm_config.backend.label()));

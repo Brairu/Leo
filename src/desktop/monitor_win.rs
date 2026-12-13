@@ -223,7 +223,7 @@ impl MonitorWindow {
             wc.lpszClassName = cls_name.as_ptr();
             RegisterClassExW(&wc);
 
-            let title = to_wide("Leo v2 — Monitor Neural, IA, Visão & Casa");
+            let title = to_wide("Leo — Monitor Neural, IA, Visão & Casa");
             let hwnd = CreateWindowExW(
                 0,
                 cls_name.as_ptr(),

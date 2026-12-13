@@ -1,4 +1,4 @@
-name: CI (Leo v2 Rust)
+name: CI (Leo Rust)
 
 on:
   push:

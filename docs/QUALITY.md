@@ -1,4 +1,4 @@
-# QUALITY.md — Qualidade e rigor do Leo v2
+# QUALITY.md — Qualidade e rigor do Leo
 
 Guia de engenharia carregado por demanda. `AGENTS.md` é a constituição; aqui moram os procedimentos de VDD, a segurança mínima adaptada ao Leo, as proibições de AI slop e as regras de escrita. Nenhuma destas regras cria um novo gate de aprovação: o protocolo continua em `AGENTS.md` §6.
 
