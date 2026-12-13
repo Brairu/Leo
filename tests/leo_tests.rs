@@ -475,3 +475,22 @@ fn test_snn_apply_reward_modifica_pesos_e_feedback() {
     let diff: f32 = before.iter().zip(after.iter()).map(|(a, b)| (a - b).abs()).sum();
     assert!(diff > 0.0, "apply_feedback deveria alterar pesos via elegibilidade");
 }
+
+#[test]
+fn test_snn_weights_sqlite_roundtrip() {
+    let db = MemoryDb::open_in_memory().unwrap();
+    let mut s1 = Snn::new(42);
+    for _ in 0..5 {
+        s1.inject(&[0, 1, 2], 1.1);
+        s1.step(&[0.4_f32; N_SENSORY], 0.02);
+    }
+    s1.apply_reward(1.0);
+    let blob = s1.export_weights_bytes();
+    db.save_snn_weights(&blob).unwrap();
+
+    let loaded = db.load_snn_weights().unwrap().expect("pesos salvos");
+    let mut s2 = Snn::new(99);
+    s2.import_weights_bytes(&loaded).unwrap();
+    assert_eq!(s1.weights_sh(), s2.weights_sh());
+    assert_eq!(s1.weights_ho(), s2.weights_ho());
+}

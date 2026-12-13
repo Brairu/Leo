@@ -220,6 +220,73 @@ impl Snn {
         &self.w_sh
     }
 
+    /// Acesso somente-leitura aos pesos hidden->output.
+    pub fn weights_ho(&self) -> &[f32] {
+        &self.w_ho
+    }
+
+    /// Serializa pesos `w_sh` e `w_ho` em formato binário compacto (`LSNN` + versão + f32 little-endian).
+    pub fn export_weights_bytes(&self) -> Vec<u8> {
+        let total_floats = self.w_sh.len() + self.w_ho.len();
+        let mut out = Vec::with_capacity(8 + total_floats * 4);
+        out.extend_from_slice(b"LSNN");
+        out.extend_from_slice(&1u32.to_le_bytes());
+        for &w in &self.w_sh {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+        for &w in &self.w_ho {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+        out
+    }
+
+    /// Restaura pesos sinápticos a partir de bytes gerados por `export_weights_bytes`.
+    pub fn import_weights_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let expected_len = 8 + (self.w_sh.len() + self.w_ho.len()) * 4;
+        if bytes.len() != expected_len {
+            return Err(format!(
+                "Tamanho inválido de pesos SNN: {} (esperado {expected_len})",
+                bytes.len()
+            ));
+        }
+        if &bytes[..4] != b"LSNN" {
+            return Err("Cabeçalho inválido de pesos SNN".to_string());
+        }
+        let ver = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        if ver != 1 {
+            return Err(format!("Versão SNN não suportada: {ver}"));
+        }
+
+        let mut offset = 8usize;
+        for slot in &mut self.w_sh {
+            let val = f32::from_le_bytes([
+                bytes[offset],
+                bytes[offset + 1],
+                bytes[offset + 2],
+                bytes[offset + 3],
+            ]);
+            if !val.is_finite() {
+                return Err("Peso sináptico não finito detectado em w_sh".to_string());
+            }
+            *slot = val.clamp(0.0, 1.0);
+            offset += 4;
+        }
+        for slot in &mut self.w_ho {
+            let val = f32::from_le_bytes([
+                bytes[offset],
+                bytes[offset + 1],
+                bytes[offset + 2],
+                bytes[offset + 3],
+            ]);
+            if !val.is_finite() {
+                return Err("Peso sináptico não finito detectado em w_ho".to_string());
+            }
+            *slot = val.clamp(0.0, 1.0);
+            offset += 4;
+        }
+        Ok(())
+    }
+
     /// Potenciais e spikes da camada sensorial (120 neurônios) para o Monitor Neural.
     pub fn v_inputs(&self) -> &[f32] {
         &self.v[..N_SENSORY]

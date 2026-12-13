@@ -927,11 +927,12 @@ Casa: {}",
             }
         }
 
-        // Salvar genoma periodicamente
+        // Salvar genoma e pesos SNN periodicamente
         if now.duration_since(self.last_save) >= Duration::from_secs(30) {
             self.last_save = now;
             if let Some(ref db) = self.db {
                 let _ = db.save_genome(&self.engine.genome);
+                let _ = db.save_snn_weights(&self.engine.snn.export_weights_bytes());
             }
         }
 
@@ -1275,6 +1276,7 @@ fn handle_command(cmd: usize) {
                 if let Some(ref st) = *cell.borrow() {
                     if let Some(ref db) = st.db {
                         let _ = db.save_genome(&st.engine.genome);
+                        let _ = db.save_snn_weights(&st.engine.snn.export_weights_bytes());
                     }
                     unsafe {
                         PostMessageW(st.avatar_hwnd, WM_CLOSE, 0, 0);
@@ -1811,6 +1813,17 @@ pub fn run_app() -> i32 {
 
         let logger = AppLogger::new_default();
         logger.log(LogCategory::Sistema, "Leo Rust nativo iniciado.");
+
+        if let Some(ref d) = db {
+            if let Ok(Some(blob)) = d.load_snn_weights() {
+                if engine.snn.import_weights_bytes(&blob).is_ok() {
+                    logger.log(
+                        LogCategory::Snn,
+                        "Pesos sinápticos SNN restaurados do SQLite.",
+                    );
+                }
+            }
+        }
 
         let monitor = MonitorWindow::create(&llm_config, &vision_config, &workspace_config);
         monitor.set_ia_status(&format!("Status IA: {}", llm_config.backend.label()));

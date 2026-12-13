@@ -91,6 +91,13 @@ impl MemoryDb {
 
             CREATE INDEX IF NOT EXISTS idx_episodic_ts ON episodic (timestamp DESC);
 
+            CREATE TABLE IF NOT EXISTS snn_weights (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                version INTEGER NOT NULL DEFAULT 1,
+                weights_blob BLOB NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
             INSERT OR IGNORE INTO genome (id, generation, curiosity, mischief, empathy, resilience)
             VALUES (1, 0, 0.5, 0.5, 0.5, 0.5);
             ",
@@ -223,5 +230,29 @@ impl MemoryDb {
             params![key, value],
         )?;
         Ok(())
+    }
+
+    /// Salva o BLOB binário dos pesos sinápticos da SNN.
+    pub fn save_snn_weights(&self, blob: &[u8]) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO snn_weights (id, version, weights_blob, updated_at)
+             VALUES (1, 1, ?1, datetime('now'))
+             ON CONFLICT(id) DO UPDATE SET version = 1, weights_blob = excluded.weights_blob, updated_at = datetime('now')",
+            params![blob],
+        )?;
+        Ok(())
+    }
+
+    /// Carrega o BLOB binário dos pesos sinápticos da SNN, se existir.
+    pub fn load_snn_weights(&self) -> Result<Option<Vec<u8>>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT weights_blob FROM snn_weights WHERE id = 1")?;
+        let mut rows = stmt.query([])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(row.get::<_, Vec<u8>>(0)?))
+        } else {
+            Ok(None)
+        }
     }
 }
