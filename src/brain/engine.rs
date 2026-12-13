@@ -171,7 +171,7 @@ impl CognitiveEngine {
     /// Verifica ciclo circadiano local (23h–05h quando não interagido).
     pub fn evaluate_circadian(&self) -> OperatingMode {
         let hour = Local::now().hour();
-        if hour >= 23 || hour < 6 {
+        if !(6..23).contains(&hour) {
             OperatingMode::Sleeping
         } else {
             self.mode

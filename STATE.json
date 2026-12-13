@@ -1,14 +1,15 @@
 {
   "schema_version": 2,
   "project": "leo",
-  "updated_at": "2026-12-12",
+  "updated_at": "2026-12-13",
   "architecture": "100% local Rust native desktop (sem servidor)",
-  "active_task": "R06",
+  "active_task": "C3",
   "task_status": "done",
-  "completed": ["R01", "R02", "R03", "R04", "R05", "R06"],
-  "last_validated": "2026-12-12",
+  "completed": ["R01", "R02", "R03", "R04", "R05", "R06", "F1", "F2", "F3", "F4", "M1", "M2", "M3", "M4", "C1", "C2", "C3"],
+  "last_validated": "2026-12-13",
   "validation": {
-    "cargo_test": "18 passed, 0 failed em 2026-12-12",
-    "visual_preview": "docs/screenshots/leo_rust_emocoes.png verificado 1:1 com Partes avulsas/previa_emocoes.png"
+    "cargo_test": "31 passed, 0 failed em 2026-12-13",
+    "visual_preview": "docs/screenshots/leo_rust_emocoes.png verificado 1:1 com Partes avulsas/previa_emocoes.png",
+    "qa_win32": "scripts/qa_ui_driver.ps1 aprovado em target/release/leo.exe"
   }
 }

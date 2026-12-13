@@ -93,7 +93,7 @@ pub fn luhn_valid(digits: &str) -> bool {
         }
         total += n;
     }
-    total % 10 == 0
+    total.is_multiple_of(10)
 }
 
 /// Mascara credenciais, tokens, chaves, CPF, CNPJ, e-mails e cartões válidos em Luhn.

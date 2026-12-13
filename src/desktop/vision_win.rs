@@ -159,18 +159,17 @@ pub fn run_windows_ocr(rgba: &[u8], width: u32, height: u32) -> Result<(String, 
     Ok((sanitized, redactions))
 }
 
+pub type WindowRectInfo = (String, String, (i32, i32, i32, i32));
+pub type WindowHwndRectInfo = (HWND, String, String, (i32, i32, i32, i32));
+
 /// Retorna `(process_name, window_title, (left, top, right, bottom))` da janela em primeiro plano.
-pub fn get_foreground_window_info(
-    ignore_hwnds: &[HWND],
-) -> Option<(String, String, (i32, i32, i32, i32))> {
+pub fn get_foreground_window_info(ignore_hwnds: &[HWND]) -> Option<WindowRectInfo> {
     get_foreground_window_hwnd_and_rect(ignore_hwnds)
         .map(|(_, proc_name, title, rect)| (proc_name, title, rect))
 }
 
 /// Retorna `(hwnd, process_name, window_title, rect)` da janela em primeiro plano.
-pub fn get_foreground_window_hwnd_and_rect(
-    ignore_hwnds: &[HWND],
-) -> Option<(HWND, String, String, (i32, i32, i32, i32))> {
+pub fn get_foreground_window_hwnd_and_rect(ignore_hwnds: &[HWND]) -> Option<WindowHwndRectInfo> {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.is_null() || ignore_hwnds.contains(&fg) || IsWindowVisible(fg) == 0 {

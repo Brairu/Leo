@@ -731,3 +731,34 @@ fn test_rede_bayesiana_disponibilidade() {
     });
     assert!(frustrated.p_frustrated > deep_focus.p_frustrated);
 }
+
+#[test]
+fn test_assistant_seguro_validacao_resumo_e_organizacao() {
+    use leo::autonomy::{execute_confirmed, validate_and_describe, AssistantProposal};
+
+    let bad = AssistantProposal::OpenApp {
+        app_id: "cmd".to_string(),
+    };
+    assert!(validate_and_describe(&bad).is_err());
+
+    let good_app = AssistantProposal::OpenApp {
+        app_id: "notepad".to_string(),
+    };
+    assert_eq!(execute_confirmed(&good_app).unwrap(), "EXEC:notepad.exe");
+
+    let tmp = std::env::temp_dir().join("leo_test_assistant");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let nota = tmp.join("anotacao.md");
+    std::fs::write(&nota, "Linha 1\nEmail secreto joao@exemplo.com\n").unwrap();
+
+    let sum = execute_confirmed(&AssistantProposal::SummarizeFile { path: nota }).unwrap();
+    assert!(sum.contains("2 linhas"));
+    assert!(!sum.contains("joao@exemplo.com"));
+
+    let org = execute_confirmed(&AssistantProposal::OrganizeFolder { dir: tmp.clone() }).unwrap();
+    assert!(org.contains("1 arquivo(s)"));
+    assert!(tmp.join("Documentos").join("anotacao.md").is_file());
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

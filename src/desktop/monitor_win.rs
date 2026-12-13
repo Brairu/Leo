@@ -87,6 +87,8 @@ const ID_CASA_COOLDOWN: i32 = 4305;
 const ID_CASA_SAVE: i32 = 4306;
 const ID_CASA_PRODUCE_NOW: i32 = 4307;
 const ID_CASA_LIST: i32 = 4308;
+const ID_CASA_SUMMARIZE: i32 = 4309;
+const ID_CASA_ORGANIZE: i32 = 4310;
 
 // Aba Logs
 const ID_LOG_FILTER: i32 = 4401;
@@ -106,6 +108,8 @@ pub enum MonitorAction {
     ForceOcrNow,
     SaveWorkspaceConfig(WorkspaceConfig),
     ProduceNow,
+    AssistantSummarizeLatest,
+    AssistantOrganizeHome,
     ClearLogs,
 }
 
@@ -503,8 +507,11 @@ impl MonitorWindow {
             tab_casa.push(mk_btn(526, 138, 160, 28, ID_CASA_SAVE, "Salvar Config Casa"));
             tab_casa.push(mk_btn(696, 138, 260, 28, ID_CASA_PRODUCE_NOW, "Produzir Arquivo Agora"));
 
-            tab_casa.push(mk_lbl(526, 176, 430, 18, "ARQUIVOS NA CASA & ÚLTIMA PRODUÇÃO:"));
-            let casa_list = mk_edit(526, 198, 430, 432, ID_CASA_LIST, "", true, true);
+            tab_casa.push(mk_btn(526, 172, 210, 26, ID_CASA_SUMMARIZE, "Resumir Último Arquivo"));
+            tab_casa.push(mk_btn(744, 172, 212, 26, ID_CASA_ORGANIZE, "Organizar Casa (Confirmar)"));
+
+            tab_casa.push(mk_lbl(526, 206, 430, 18, "ARQUIVOS NA CASA & ÚLTIMA PRODUÇÃO:"));
+            let casa_list = mk_edit(526, 228, 430, 402, ID_CASA_LIST, "", true, true);
             tab_casa.push(casa_list);
 
             // --- ABA 3: Logs ---
@@ -890,7 +897,8 @@ fn render_snn_canvas(
     let col_w = w / 3.0;
     let font = load_system_font();
 
-    let layers: [(&str, &[f32], &[bool], f32, [u8; 3]); 3] = [
+    type SnnLayerSpec<'a> = (&'a str, &'a [f32], &'a [bool], f32, [u8; 3]);
+    let layers: [SnnLayerSpec<'_>; 3] = [
         ("Entradas (120)", v_in, sp_in, 0.0, [0x00, 0xF5, 0xFF]),
         ("Interneurônios (250)", v_mid, sp_mid, col_w, [0xFF, 0xD7, 0x00]),
         ("Saídas (100)", v_out, sp_out, col_w * 2.0, [0xFF, 0x00, 0x7F]),
@@ -912,8 +920,8 @@ fn render_snn_canvas(
         let cell_h = (h - 42.0) / rows as f32;
         let r = (cell_w.min(cell_h) * 0.42).max(2.0);
 
-        for idx in 0..total {
-            let val = v_arr[idx].clamp(0.0, 1.0);
+        for (idx, &raw_val) in v_arr.iter().enumerate() {
+            let val = raw_val.clamp(0.0, 1.0);
             let spiked = sp_arr.get(idx).copied().unwrap_or(false);
             let row = idx / cols;
             let col = idx % cols;
@@ -923,8 +931,10 @@ fn render_snn_canvas(
             let mut pb = PathBuilder::new();
             pb.push_circle(cx, cy, r);
             if let Some(circle) = pb.finish() {
-                let mut paint = Paint::default();
-                paint.anti_alias = true;
+                let mut paint = Paint {
+                    anti_alias: true,
+                    ..Default::default()
+                };
                 if spiked {
                     paint.set_color_rgba8(255, 255, 255, 255);
                 } else {
@@ -1293,6 +1303,8 @@ unsafe extern "system" fn monitor_wnd_proc(
                     }
                 }
                 ID_CASA_PRODUCE_NOW => push_action(MonitorAction::ProduceNow),
+                ID_CASA_SUMMARIZE => push_action(MonitorAction::AssistantSummarizeLatest),
+                ID_CASA_ORGANIZE => push_action(MonitorAction::AssistantOrganizeHome),
                 ID_LOG_CLEAR => {
                     MONITOR_HANDLE.with(|cell| {
                         if let Some(ref st) = *cell.borrow() {

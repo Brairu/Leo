@@ -150,19 +150,10 @@ impl Default for Particle {
 }
 
 /// Pool reciclável de até 24 partículas sem alocações por frame.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ParticlePool {
     slots: [Particle; 24],
     cursor: usize,
-}
-
-impl Default for ParticlePool {
-    fn default() -> Self {
-        Self {
-            slots: [Particle::default(); 24],
-            cursor: 0,
-        }
-    }
 }
 
 impl ParticlePool {

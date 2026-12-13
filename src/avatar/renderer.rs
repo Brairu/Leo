@@ -270,6 +270,8 @@ pub struct LeoAvatar {
     font: Option<FontArc>,
 }
 
+type AvatarGeometry = (f32, f32, f32, f32, (f32, f32), (f32, f32), f32);
+
 impl Default for LeoAvatar {
     fn default() -> Self {
         Self::new(AVATAR_WIDTH as f32, AVATAR_HEIGHT as f32, 42)
@@ -594,7 +596,7 @@ impl LeoAvatar {
         self.gaze[1] += (gy - self.gaze[1]) * k;
     }
 
-    fn geometry(&mut self) -> (f32, f32, f32, f32, (f32, f32), (f32, f32), f32) {
+    fn geometry(&mut self) -> AvatarGeometry {
         let cx = self.w / 2.0;
         let ground = self.h - 20.0;
         let track_h = 26.0;
@@ -714,8 +716,10 @@ impl LeoAvatar {
 
         // Corpo da esteira com gradiente vertical
         if let Some(body_path) = rounded_rect_path(-52.0, -r, 104.0, 2.0 * r, r) {
-            let mut paint = Paint::default();
-            paint.anti_alias = true;
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
             if let Some(sh) = LinearGradient::new(
                 Point::from_xy(0.0, -r),
                 Point::from_xy(0.0, r),
@@ -822,8 +826,10 @@ impl LeoAvatar {
 
     fn paint_chassis(&self, pixmap: &mut Pixmap, xform: Transform, cx: f32, top: f32) {
         if let Some(rect_path) = rounded_rect_path(cx - 32.0, top, 64.0, 24.0, 9.0) {
-            let mut paint = Paint::default();
-            paint.anti_alias = true;
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
             if let Some(sh) = LinearGradient::new(
                 Point::from_xy(0.0, top),
                 Point::from_xy(0.0, top + 24.0),
@@ -961,8 +967,10 @@ impl LeoAvatar {
 
         // Cabeça arredondada
         if let Some(head_path) = rounded_rect_path(-42.0, -40.0, 84.0, 40.0, 18.0) {
-            let mut paint = Paint::default();
-            paint.anti_alias = true;
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
             if let Some(sh) = LinearGradient::new(
                 Point::from_xy(0.0, -40.0),
                 Point::from_xy(0.0, 0.0),
@@ -1069,8 +1077,10 @@ impl LeoAvatar {
                 let mut col_edge = glow_mid;
                 col_edge.set_alpha(0.0);
 
-                let mut paint = Paint::default();
-                paint.anti_alias = true;
+                let mut paint = Paint {
+                    anti_alias: true,
+                    ..Default::default()
+                };
                 if let Some(sh) = RadialGradient::new(
                     Point::from_xy(cx, cy),
                     Point::from_xy(cx, cy),
@@ -1115,8 +1125,10 @@ impl LeoAvatar {
             return;
         };
         {
-            let mut paint = Paint::default();
-            paint.anti_alias = true;
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
             let light = scale_rgb(rgb, 1.5);
             let dark = scale_rgb(rgb, 1.0 / 2.8);
             if let Some(sh) = RadialGradient::new(
@@ -1372,6 +1384,7 @@ impl LeoAvatar {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_glyph_char(
     pixmap: &mut Pixmap,
     font: &FontArc,

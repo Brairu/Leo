@@ -39,19 +39,19 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
     TrackPopupMenuEx, TranslateMessage, UpdateLayeredWindow, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW,
     ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_WNDPROC, HWND_TOPMOST,
-    IDC_ARROW, MB_ICONINFORMATION, MB_OK, MF_SEPARATOR, MF_STRING, MSG, SPI_GETWORKAREA,
-    SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, ULW_ALPHA, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_SETFONT, WM_TIMER, WNDCLASSEXW,
-    WNDPROC, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-    WS_VSCROLL,
+    IDC_ARROW, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MF_SEPARATOR, MF_STRING,
+    MSG, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN, ULW_ALPHA, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_SETFONT,
+    WM_TIMER, WNDCLASSEXW, WNDPROC, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_POPUP, WS_SYSMENU,
+    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::autonomy::{
-    generate_offline_artifact, list_home_files, parse_ai_artifact, write_sandboxed_file,
-    ProducedFile, WorkspaceConfig,
+    execute_confirmed, generate_offline_artifact, list_home_files, parse_ai_artifact,
+    validate_and_describe, write_sandboxed_file, AssistantProposal, ProducedFile, WorkspaceConfig,
 };
 use crate::avatar::{render_thought_bubble, LeoAvatar, AVATAR_HEIGHT, AVATAR_WIDTH};
 use crate::brain::cfg::CfgSpeaker;
@@ -95,6 +95,8 @@ const CMD_TOGGLE_PERCH: usize = 2009;
 const CMD_TOGGLE_BALL: usize = 2010;
 const CMD_MEDIA_TOGGLE: usize = 2011;
 const CMD_MEDIA_NEXT: usize = 2012;
+const CMD_ASSISTANT_NOTEPAD: usize = 2013;
+const IDYES: i32 = 6;
 
 const CHAT_ID_HISTORY: i32 = 3001;
 const CHAT_ID_INPUT: i32 = 3002;
@@ -227,7 +229,7 @@ impl Drop for LayeredSurface {
 }
 
 fn push_layered(hwnd: HWND, surface: &LayeredSurface, x: i32, y: i32, alpha: u8) {
-    let mut pt_dst = POINT { x, y };
+    let pt_dst = POINT { x, y };
     let size = SIZE {
         cx: surface.width as i32,
         cy: surface.height as i32,
@@ -243,7 +245,7 @@ fn push_layered(hwnd: HWND, surface: &LayeredSurface, x: i32, y: i32, alpha: u8)
         UpdateLayeredWindow(
             hwnd,
             null_mut(),
-            &mut pt_dst,
+            &pt_dst,
             &size,
             surface.hdc,
             &pt_src,
@@ -330,6 +332,7 @@ struct AppState {
     last_window_category: String,
     sleep_consolidated: bool,
     last_rl_eval: Instant,
+    pending_organize_dir: Option<String>,
 }
 
 thread_local! {
@@ -900,6 +903,34 @@ impl AppState {
                 MonitorAction::ProduceNow => {
                     self.dispatch_produce_artifact(true);
                 }
+                MonitorAction::AssistantSummarizeLatest => {
+                    let dir_str = self.workspace_config.home_dir.trim().to_string();
+                    let latest = if !dir_str.is_empty() && Path::new(&dir_str).is_dir() {
+                        list_home_files(Path::new(&dir_str))
+                            .into_iter()
+                            .next()
+                            .map(|name| Path::new(&dir_str).join(name))
+                    } else {
+                        None
+                    };
+                    if let Some(path) = latest {
+                        let prop = AssistantProposal::SummarizeFile { path };
+                        if let Ok(summary) = execute_confirmed(&prop) {
+                            self.logger.log(LogCategory::Casa, &summary);
+                            self.show_bubble(&summary, 7);
+                        }
+                    } else {
+                        self.show_bubble("Nenhum arquivo na Casa para resumir.", 4);
+                    }
+                }
+                MonitorAction::AssistantOrganizeHome => {
+                    let dir_str = self.workspace_config.home_dir.trim().to_string();
+                    if dir_str.is_empty() || !Path::new(&dir_str).is_dir() {
+                        self.show_bubble("Configure uma pasta Casa válida primeiro!", 4);
+                    } else {
+                        self.pending_organize_dir = Some(dir_str);
+                    }
+                }
                 MonitorAction::ClearLogs => {
                     self.logger.clear();
                 }
@@ -1423,6 +1454,10 @@ fn show_context_menu(hwnd: HWND) {
         );
         add(CMD_MEDIA_TOGGLE, "Mídia: Play/Pause");
         add(CMD_MEDIA_NEXT, "Mídia: Próxima Faixa");
+        add(
+            CMD_ASSISTANT_NOTEPAD,
+            "Assistente: Abrir Bloco de Notas (Confirmar)",
+        );
         add(CMD_MEMORIES, "Ver Status e Memórias");
         add(CMD_CENTER, "Trazer para o Canto");
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
@@ -1611,6 +1646,41 @@ fn handle_command(cmd: usize) {
                 });
             }
         }
+        CMD_ASSISTANT_NOTEPAD => {
+            let prop = AssistantProposal::OpenApp {
+                app_id: "notepad".to_string(),
+            };
+            if let Ok(desc) = validate_and_describe(&prop) {
+                let info = APP_STATE.with(|cell| {
+                    cell.borrow()
+                        .as_ref()
+                        .map(|st| (st.avatar_hwnd, st.logger.clone()))
+                });
+                if let Some((hwnd, logger)) = info {
+                    let title = to_wide("Leo — Confirmação de Assistente Seguro");
+                    let body = to_wide(&format!("{desc}\n\nDeseja confirmar?"));
+                    let ans = unsafe {
+                        MessageBoxW(hwnd, body.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONQUESTION)
+                    };
+                    if ans == IDYES {
+                        if let Ok(res) = execute_confirmed(&prop) {
+                            if let Some(exe) = res.strip_prefix("EXEC:") {
+                                let _ = std::process::Command::new(exe).spawn();
+                                logger.log(
+                                    LogCategory::Sistema,
+                                    format!("CONFIRMADO: Assistente abriu {exe}"),
+                                );
+                            }
+                        }
+                    } else {
+                        logger.log(
+                            LogCategory::Sistema,
+                            "CANCELADO pelo usuário: abrir Bloco de Notas.",
+                        );
+                    }
+                }
+            }
+        }
         CMD_QUIT => {
             APP_STATE.with(|cell| {
                 if let Some(ref st) = *cell.borrow() {
@@ -1640,11 +1710,47 @@ unsafe extern "system" fn avatar_wnd_proc(
     match msg {
         WM_TIMER => {
             if wparam == TIMER_TICK_ID {
-                APP_STATE.with(|cell| {
+                let pending_org = APP_STATE.with(|cell| {
                     if let Some(ref mut st) = *cell.borrow_mut() {
                         st.tick();
+                        st.pending_organize_dir
+                            .take()
+                            .map(|dir| (st.monitor.hwnd, dir))
+                    } else {
+                        None
                     }
                 });
+                if let Some((owner, dir_str)) = pending_org {
+                    let prop = AssistantProposal::OrganizeFolder {
+                        dir: Path::new(&dir_str).to_path_buf(),
+                    };
+                    if let Ok(desc) = validate_and_describe(&prop) {
+                        let title = to_wide("Leo — Confirmação de Assistente Seguro");
+                        let body = to_wide(&format!("{desc}\n\nDeseja confirmar?"));
+                        let ans = MessageBoxW(
+                            owner,
+                            body.as_ptr(),
+                            title.as_ptr(),
+                            MB_YESNO | MB_ICONQUESTION,
+                        );
+                        APP_STATE.with(|cell| {
+                            if let Some(ref mut st) = *cell.borrow_mut() {
+                                if ans == IDYES {
+                                    match execute_confirmed(&prop) {
+                                        Ok(msg) => {
+                                            st.logger.log(LogCategory::Casa, format!("CONFIRMADO: {msg}"));
+                                            st.monitor.update_home_list(&dir_str, st.last_produced.as_ref());
+                                            st.show_bubble(&msg, 5);
+                                        }
+                                        Err(e) => st.logger.log(LogCategory::Casa, format!("Erro assistente: {e}")),
+                                    }
+                                } else {
+                                    st.logger.log(LogCategory::Casa, "CANCELADO pelo usuário: organizar Casa.");
+                                }
+                            }
+                        });
+                    }
+                }
             }
             0
         }
@@ -2330,6 +2436,7 @@ pub fn run_app() -> i32 {
                 last_window_category: "idle".to_string(),
                 sleep_consolidated: false,
                 last_rl_eval: Instant::now(),
+                pending_organize_dir: None,
             };
             st.tick();
             st.show_bubble("Oi! Estou por aqui.", 4);
