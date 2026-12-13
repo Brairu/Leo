@@ -61,12 +61,13 @@ use crate::brain::{
 };
 use crate::desktop::monitor_win::{drain_monitor_actions, MonitorAction, MonitorWindow};
 use crate::desktop::vision_win::{
-    capture_screen_square, get_foreground_window_info, is_foreground_fullscreen, run_windows_ocr,
+    capture_screen_square, get_foreground_window_hwnd_and_rect, get_foreground_window_info,
+    get_valid_window_rect, is_foreground_fullscreen, run_windows_ocr,
 };
 use crate::logging::{AppLogger, LogCategory};
 use crate::perception::{
-    categorize_activity, compute_change_score, compute_interest_rect, redact_text, PrivacyGuard,
-    VisionConfig, VisionSnapshot,
+    categorize_activity, compute_change_score, compute_interest_rect, compute_window_perch,
+    redact_text, PerchSurface, PrivacyGuard, VisionConfig, VisionSnapshot,
 };
 use crate::storage::MemoryDb;
 
@@ -86,6 +87,7 @@ const CMD_TOGGLE_VISION: usize = 2005;
 const CMD_MEMORIES: usize = 2006;
 const CMD_CENTER: usize = 2007;
 const CMD_QUIT: usize = 2008;
+const CMD_TOGGLE_PERCH: usize = 2009;
 
 const CHAT_ID_HISTORY: i32 = 3001;
 const CHAT_ID_INPUT: i32 = 3002;
@@ -306,6 +308,9 @@ struct AppState {
 
     patrol_dir: f32,
     patrol_timer: f32,
+    perch_enabled: bool,
+    perched_hwnd: isize,
+    perch_surface: Option<PerchSurface>,
     last_tick: Instant,
     last_save: Instant,
 }
@@ -383,6 +388,8 @@ impl AppState {
 
     fn move_to_corner(&mut self) {
         let wa = work_area();
+        self.perched_hwnd = 0;
+        self.perch_surface = None;
         self.x = (wa.right - AVATAR_WIDTH as i32 - 20).max(wa.left) as f32;
         self.y = (wa.bottom - AVATAR_HEIGHT as i32 - 4).max(wa.top) as f32;
         self.ground_y = (wa.bottom - AVATAR_HEIGHT as i32).max(wa.top) as f32;
@@ -996,7 +1003,31 @@ Casa: {}",
 
         let prev_x = self.x;
         let wa = work_area();
+        let wa_tuple = (wa.left, wa.top, wa.right, wa.bottom);
         self.ground_y = (wa.bottom - AVATAR_HEIGHT as i32).max(wa.top) as f32;
+
+        // Validar pouso ativo na barra de título da janela
+        if !self.perch_enabled || self.engine.mode != OperatingMode::Active {
+            if self.perched_hwnd != 0 {
+                self.perched_hwnd = 0;
+                self.perch_surface = None;
+                self.on_ground = false;
+            }
+        } else if self.perched_hwnd != 0 && !self.dragging {
+            let valid_surface = get_valid_window_rect(self.perched_hwnd).and_then(|wrect| {
+                compute_window_perch(wrect, wa_tuple, AVATAR_WIDTH as i32, AVATAR_HEIGHT as i32)
+            });
+            if let Some(surface) = valid_surface {
+                self.perch_surface = Some(surface);
+                self.y = surface.y;
+                self.x = self.x.clamp(surface.min_x, surface.max_x);
+                self.on_ground = true;
+            } else {
+                self.perched_hwnd = 0;
+                self.perch_surface = None;
+                self.on_ground = false;
+            }
+        }
 
         if !self.dragging {
             if !self.on_ground {
@@ -1036,9 +1067,16 @@ Casa: {}",
                 }
                 if self.patrol_dir != 0.0 {
                     self.x += self.patrol_dir * 38.0 * dt;
-                    let min_x = (wa.left + 12) as f32;
-                    let max_x = (wa.right - AVATAR_WIDTH as i32 - 12).max(wa.left + 12) as f32;
+                    let (min_x, max_x) = if let Some(surface) = self.perch_surface {
+                        (surface.min_x, surface.max_x)
+                    } else {
+                        (
+                            (wa.left + 12) as f32,
+                            (wa.right - AVATAR_WIDTH as i32 - 12).max(wa.left + 12) as f32,
+                        )
+                    };
                     if self.x <= min_x || self.x >= max_x {
+                        self.x = self.x.clamp(min_x, max_x);
                         self.patrol_dir = -self.patrol_dir;
                     }
                 }
@@ -1166,12 +1204,13 @@ fn create_tray_icon(pixmap: &Pixmap) -> windows_sys::Win32::UI::WindowsAndMessag
 }
 
 fn show_context_menu(hwnd: HWND) {
-    let (is_casa, is_paused) = APP_STATE.with(|cell| {
+    let (is_casa, is_paused, perch_on) = APP_STATE.with(|cell| {
         let borrow = cell.borrow();
         let st = borrow.as_ref().expect("AppState ativo");
         (
             st.engine.mode == OperatingMode::ModoCasa,
             st.privacy.vision_paused,
+            st.perch_enabled,
         )
     });
 
@@ -1196,6 +1235,14 @@ fn show_context_menu(hwnd: HWND) {
         add(
             CMD_TOGGLE_VISION,
             if is_paused { "Retomar Visão (Opt-in)" } else { "Pausar Visão" },
+        );
+        add(
+            CMD_TOGGLE_PERCH,
+            if perch_on {
+                "Pousar em Janelas: Ativado"
+            } else {
+                "Pousar em Janelas: Desativado"
+            },
         );
         add(CMD_MEMORIES, "Ver Status e Memórias");
         add(CMD_CENTER, "Trazer para o Canto");
@@ -1329,6 +1376,25 @@ fn handle_command(cmd: usize) {
                 }
             });
         }
+        CMD_TOGGLE_PERCH => {
+            APP_STATE.with(|cell| {
+                if let Some(ref mut st) = *cell.borrow_mut() {
+                    st.perch_enabled = !st.perch_enabled;
+                    if !st.perch_enabled {
+                        st.perched_hwnd = 0;
+                        st.perch_surface = None;
+                        st.on_ground = false;
+                    }
+                    let msg = if st.perch_enabled {
+                        "Pouso em janelas ativado"
+                    } else {
+                        "Pouso em janelas desativado"
+                    };
+                    st.logger.log(LogCategory::Sistema, msg);
+                    st.show_bubble(msg, 3);
+                }
+            });
+        }
         CMD_QUIT => {
             APP_STATE.with(|cell| {
                 if let Some(ref st) = *cell.borrow() {
@@ -1370,6 +1436,8 @@ unsafe extern "system" fn avatar_wnd_proc(
                 if let Some(ref mut st) = *cell.borrow_mut() {
                     st.dragging = true;
                     st.drag_moved = false;
+                    st.perched_hwnd = 0;
+                    st.perch_surface = None;
                     st.drag_start_cursor = pt;
                     st.drag_start_win = (st.x, st.y);
                     windows_sys::Win32::UI::Input::KeyboardAndMouse::SetCapture(hwnd);
@@ -1408,8 +1476,41 @@ unsafe extern "system" fn avatar_wnd_proc(
                 st.dragging = false;
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
                 if st.drag_moved {
-                    st.on_ground = st.y >= st.ground_y - 1.0;
-                    st.vy = 0.0;
+                    let mut landed_on_window = false;
+                    if st.perch_enabled && st.engine.mode == OperatingMode::Active {
+                        let wa = work_area();
+                        let wa_tuple = (wa.left, wa.top, wa.right, wa.bottom);
+                        let ignore = [st.avatar_hwnd, st.bubble_hwnd, st.chat_hwnd, st.monitor.hwnd];
+                        if let Some((fg_hwnd, proc_name, title, wrect)) =
+                            get_foreground_window_hwnd_and_rect(&ignore)
+                        {
+                            if !st.privacy.is_blocked(&proc_name, &title) {
+                                if let Some(surface) = compute_window_perch(
+                                    wrect,
+                                    wa_tuple,
+                                    AVATAR_WIDTH as i32,
+                                    AVATAR_HEIGHT as i32,
+                                ) {
+                                    if (st.y - surface.y).abs() <= 48.0
+                                        && st.x >= surface.min_x - 24.0
+                                        && st.x <= surface.max_x + 24.0
+                                    {
+                                        st.perched_hwnd = fg_hwnd as isize;
+                                        st.perch_surface = Some(surface);
+                                        st.y = surface.y;
+                                        st.x = st.x.clamp(surface.min_x, surface.max_x);
+                                        st.on_ground = true;
+                                        st.vy = 0.0;
+                                        landed_on_window = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !landed_on_window {
+                        st.on_ground = st.y >= st.ground_y - 1.0;
+                        st.vy = 0.0;
+                    }
                     false
                 } else {
                     true
@@ -1990,6 +2091,9 @@ pub fn run_app() -> i32 {
                 drag_moved: false,
                 patrol_dir: 0.0,
                 patrol_timer: 2.0,
+                perch_enabled: true,
+                perched_hwnd: 0,
+                perch_surface: None,
                 last_tick: Instant::now(),
                 last_save: Instant::now(),
             };

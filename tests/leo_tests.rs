@@ -529,3 +529,19 @@ fn test_avatar_spin_scroll_e_retorno_suave() {
     }
     assert!(av.spin_angle.abs() < 0.5, "spin deveria retornar suavemente ao neutro");
 }
+
+#[test]
+fn test_compute_window_perch_valido_e_limites() {
+    use leo::perception::compute_window_perch;
+
+    let wa = (0, 0, 1600, 860);
+    let surface = compute_window_perch((200, 220, 900, 700), wa, 160, 180)
+        .expect("janela valida deve permitir pouso");
+    assert_eq!(surface.y, (220 - 180 + 22) as f32);
+    assert_eq!(surface.min_x, 200.0);
+    assert_eq!(surface.max_x, (900 - 160) as f32);
+
+    // Janela muito estreita ou muito próxima ao topo da tela
+    assert!(compute_window_perch((200, 220, 320, 700), wa, 160, 180).is_none());
+    assert!(compute_window_perch((200, 30, 900, 700), wa, 160, 180).is_none());
+}

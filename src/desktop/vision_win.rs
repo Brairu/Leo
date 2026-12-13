@@ -25,7 +25,7 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-    IsWindowVisible,
+    IsIconic, IsWindow, IsWindowVisible,
 };
 
 use crate::perception::redact_text;
@@ -163,10 +163,30 @@ pub fn run_windows_ocr(rgba: &[u8], width: u32, height: u32) -> Result<(String, 
 pub fn get_foreground_window_info(
     ignore_hwnds: &[HWND],
 ) -> Option<(String, String, (i32, i32, i32, i32))> {
+    get_foreground_window_hwnd_and_rect(ignore_hwnds)
+        .map(|(_, proc_name, title, rect)| (proc_name, title, rect))
+}
+
+/// Retorna `(hwnd, process_name, window_title, rect)` da janela em primeiro plano.
+pub fn get_foreground_window_hwnd_and_rect(
+    ignore_hwnds: &[HWND],
+) -> Option<(HWND, String, String, (i32, i32, i32, i32))> {
     unsafe {
         let fg = GetForegroundWindow();
-        if fg.is_null() || ignore_hwnds.contains(&fg) {
+        if fg.is_null() || ignore_hwnds.contains(&fg) || IsWindowVisible(fg) == 0 {
             return None;
+        }
+
+        let mut cls_buf = [0u16; 128];
+        let clen = GetClassNameW(fg, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+        if clen > 0 {
+            let cls = String::from_utf16_lossy(&cls_buf[..clen as usize]);
+            if matches!(
+                cls.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            ) {
+                return None;
+            }
         }
 
         let mut title_buf = [0u16; 256];
@@ -202,7 +222,25 @@ pub fn get_foreground_window_info(
             return None;
         }
 
-        Some((proc_name, title, (rc.left, rc.top, rc.right, rc.bottom)))
+        Some((fg, proc_name, title, (rc.left, rc.top, rc.right, rc.bottom)))
+    }
+}
+
+/// Retorna `Some(rect)` se `hwnd_val` continuar válido, visível e não minimizado.
+pub fn get_valid_window_rect(hwnd_val: isize) -> Option<(i32, i32, i32, i32)> {
+    if hwnd_val == 0 {
+        return None;
+    }
+    let hwnd = hwnd_val as HWND;
+    unsafe {
+        if IsWindow(hwnd) == 0 || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+            return None;
+        }
+        let mut rc: RECT = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut rc) == 0 {
+            return None;
+        }
+        Some((rc.left, rc.top, rc.right, rc.bottom))
     }
 }
 
